@@ -1,5 +1,7 @@
 "use server";
 
+import { dataVigenciaValida } from "@/lib/contracts";
+
 import { revalidatePath } from "next/cache";
 import { parseMoedaInput } from "@/lib/money";
 import { podeEditarDados } from "@/lib/permissions";
@@ -308,4 +310,26 @@ export async function excluirContratoArquivadoAction(id: string): Promise<Action
   if (error || !data?.length) return { ok: false, message: "Contrato não excluído. Arquive-o primeiro ou verifique os vínculos." };
   revalidatePath("/contratos"); revalidatePath("/financeiro"); revalidatePath("/empresas"); revalidatePath("/");
   return { ok: true, id, message: "Contrato excluído definitivamente." };
+}
+
+export async function alterarVigenciaContratoAction(id: string, dataFim: string): Promise<ActionResponse> {
+  const { perfil, isDevPreview } = await getCurrentSessionProfile();
+  if (!isDevPreview && (!perfil || !podeEditarDados(perfil.papel))) {
+    return { ok: false, message: "Sem permissão para alterar contratos." };
+  }
+  if (!dataVigenciaValida(dataFim, "0000-01-01")) return { ok: false, message: "Data inválida." };
+  if (isDevPreview) return { ok: true, id, message: "Vigência alterada na prévia." };
+  const supabase = await createClient();
+  const { data: contrato, error: leitura } = await supabase.from("contratos")
+    .select("data_inicio, empresa_id").eq("id", id).is("arquivado_em", null).single();
+  if (leitura || !contrato) return { ok: false, message: "Contrato não encontrado ou arquivado." };
+  if (!dataVigenciaValida(dataFim, contrato.data_inicio)) {
+    return { ok: false, message: "A data final deve ser válida e igual ou posterior ao início." };
+  }
+  const { error } = await supabase.from("contratos").update({ data_fim: dataFim })
+    .eq("id", id).is("arquivado_em", null);
+  if (error) return { ok: false, message: "Não foi possível alterar a vigência." };
+  revalidatePath("/contratos"); revalidatePath(`/empresas/${contrato.empresa_id}`);
+  revalidatePath("/empresas"); revalidatePath("/financeiro"); revalidatePath("/");
+  return { ok: true, id, message: "Vigência do contrato atualizada." };
 }

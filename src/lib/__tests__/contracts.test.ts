@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   classificarAlertaContrato,
+  dataVigenciaValida,
   diasParaVencimento,
   formatarDataBR,
   gerarCsvEmpresas,
@@ -67,4 +68,12 @@ it("soma apenas receitas vinculadas e não arquivadas ao contrato", () => {
     { ...base, contrato_id: "c2" }, { ...base, tipo: "despesa" },
     { ...base, arquivado_em: "2026-12-01" },
   ])).toEqual({ recebido: 100, aReceber: 250 });
+});
+
+
+it("valida a data final da vigência", () => {
+  expect(dataVigenciaValida("2027-12-31", "2026-01-01")).toBe(true);
+  expect(dataVigenciaValida("2026-01-01", "2026-01-01")).toBe(true);
+  expect(dataVigenciaValida("2025-12-31", "2026-01-01")).toBe(false);
+  expect(dataVigenciaValida("2027-02-30", "2026-01-01")).toBe(false);
 });

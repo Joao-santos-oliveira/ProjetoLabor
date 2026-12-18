@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import {
   arquivarContratoAction,
   atualizarContratoAction,
+  alterarVigenciaContratoAction,
   excluirContratoArquivadoAction,
   criarContratoAction,
 } from "@/app/(app)/empresas/actions";
@@ -49,6 +50,7 @@ import {
   diasParaVencimento,
   formatarDataBR,
   progressoVigencia,
+  dataVigenciaValida,
   resumirRecebimentosContrato,
 } from "@/lib/contracts";
 import { formatarMoeda, parseMoedaInput } from "@/lib/money";
@@ -88,6 +90,8 @@ export function ContratosClient({
   const [salvando, setSalvando] = React.useState(false);
   const [editando, setEditando] = React.useState<ContratoComEmpresa | null>(null);
   const [excluindo, setExcluindo] = React.useState<ContratoComEmpresa | null>(null);
+  const [vigenciaContrato, setVigenciaContrato] = React.useState<ContratoComEmpresa | null>(null);
+  const [novaDataFim, setNovaDataFim] = React.useState("");
 
   const [datasPadrao] = React.useState(() => {
     const hoje = new Date();
@@ -399,6 +403,11 @@ export function ContratosClient({
                       {formatarMoeda(c.valor_centavos)}
                     </p>
                     {podeEditar && !c.arquivado_em && (
+                      <Button variant="outline" size="sm" onClick={() => {
+                        setVigenciaContrato(c); setNovaDataFim(c.data_fim);
+                      }}><Calendar className="h-4 w-4" /> Alterar vigência</Button>
+                    )}
+                    {podeEditar && !c.arquivado_em && (
                       <Button variant="ghost" size="icon" aria-label="Editar contrato" onClick={() => {
                         setEditando(c);
                         form.reset({ empresa_id: c.empresa_id, tipo_consultoria_id: c.tipo_consultoria_id,
@@ -463,6 +472,34 @@ export function ContratosClient({
         </div>
       )}
 
+      <Dialog open={!!vigenciaContrato} onOpenChange={(open) => { if (!open && !salvando) setVigenciaContrato(null); }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Alterar vigência</DialogTitle>
+            <DialogDescription>{vigenciaContrato?.empresa_nome} · Término atual em {formatarDataBR(vigenciaContrato?.data_fim ?? "")}</DialogDescription>
+          </DialogHeader>
+          <form className="space-y-4" onSubmit={async (event) => {
+            event.preventDefault();
+            if (!vigenciaContrato || !dataVigenciaValida(novaDataFim, vigenciaContrato.data_inicio)) {
+              toast.error("Informe uma data válida a partir do início do contrato."); return;
+            }
+            setSalvando(true);
+            const res = await alterarVigenciaContratoAction(vigenciaContrato.id, novaDataFim)
+              .catch(() => ({ ok: false, message: "Não foi possível alterar a vigência." }));
+            setSalvando(false);
+            if (!res.ok) { toast.error(res.message); return; }
+            setContratos((prev) => prev.map((c) => c.id === vigenciaContrato.id ? { ...c, data_fim: novaDataFim } : c));
+            setVigenciaContrato(null); toast.success(res.message);
+          }}>
+            <div className="space-y-1.5"><Label htmlFor="nova-data-fim">Nova data de término</Label>
+              <Input id="nova-data-fim" type="date" min={vigenciaContrato?.data_inicio}
+                value={novaDataFim} onChange={(e) => setNovaDataFim(e.target.value)} required />
+            </div>
+            <DialogFooter><Button type="button" variant="outline" onClick={() => setVigenciaContrato(null)}>Cancelar</Button>
+              <Button type="submit" disabled={salvando || novaDataFim === vigenciaContrato?.data_fim}>
+                {salvando ? "Salvando..." : "Confirmar alteração"}</Button></DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
       <Dialog open={!!excluindo} onOpenChange={(open) => { if (!open) setExcluindo(null); }}>
         <DialogContent>
           <DialogHeader><DialogTitle>Excluir contrato definitivamente?</DialogTitle>

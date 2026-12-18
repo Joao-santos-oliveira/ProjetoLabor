@@ -121,3 +121,9 @@ export function resumirRecebimentosContrato(
     return resumo;
   }, { recebido: 0, aReceber: 0 });
 }
+
+export function dataVigenciaValida(data: string, inicio: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || data < inicio) return false;
+  const dataObj = new Date(data + "T00:00:00Z");
+  return !Number.isNaN(dataObj.getTime()) && dataObj.toISOString().slice(0, 10) === data;
+}
