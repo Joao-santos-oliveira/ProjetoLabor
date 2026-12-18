@@ -61,7 +61,7 @@ export function GraficosFinanceiros({ serie, competencia, lancamentos, onMes }: 
         <option value="pagamentos">Receitas por forma de pagamento</option>
       </select></label>}
     {(tipo === "barras" || tipo === "linha") ? <>
-      <div className="overflow-x-auto">
+      <div className="mx-auto w-full max-w-[560px] overflow-x-auto">
         <svg viewBox="0 0 640 215" className="min-w-[360px] w-full" role="img" aria-label="Evolução mensal de receitas, despesas e resultado">
           {Array.from({ length: Math.round(amplitude / passoEixo) + 1 }, (_, i) => max - i * passoEixo).map((v) => <g key={v}>
             <line x1="85" x2="605" y1={y(v)} y2={y(v)} stroke="currentColor" opacity=".13" />
@@ -90,7 +90,7 @@ export function GraficosFinanceiros({ serie, competencia, lancamentos, onMes }: 
       <div className="flex flex-wrap gap-2">{serie.map((s) => <Button key={s.mes} size="sm" variant={s.mes === competencia ? "default" : "outline"} onClick={() => onMes(s.mes)}>{s.rotulo}</Button>)}</div>
     </> : total === 0 ? <p className="py-8 text-sm text-muted-foreground">Sem lançamentos para esta distribuição no mês selecionado.</p> :
       tipo === "pizza" ? <div className="grid items-center gap-6 md:grid-cols-2">
-        <svg viewBox="0 0 220 220" className="mx-auto w-full max-w-64" role="img" aria-label="Distribuição em pizza">
+        <svg viewBox="0 0 220 220" className="mx-auto w-full max-w-56" role="img" aria-label="Distribuição em pizza">
           {itens.map((item, i) => {
             const parte = item.valor / total * 100;
             const inicio = itens.slice(0, i).reduce((s, anterior) => s + anterior.valor, 0) / total * 100;
