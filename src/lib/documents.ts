@@ -88,7 +88,11 @@ export function formatarCNPJ(cnpj: string): string {
 
 export function formatarDocumento(documento: string): string {
   const d = limparDocumento(documento);
+  if (d === DOCUMENTO_A_INFORMAR) return "A informar";
   if (d.length === 11) return formatarCPF(d);
   if (d.length === 14) return formatarCNPJ(d);
   return documento;
 }
+
+// Valor reservado para cadastros cujo documento ainda será informado.
+export const DOCUMENTO_A_INFORMAR = "00000000000";

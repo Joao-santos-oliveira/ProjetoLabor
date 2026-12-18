@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { limparDocumento, validarDocumento } from "@/lib/documents";
+import { DOCUMENTO_A_INFORMAR, limparDocumento, validarDocumento } from "@/lib/documents";
 import { parseMoedaInput } from "@/lib/money";
 
 export const empresaSchema = z.object({
@@ -16,10 +16,10 @@ export const empresaSchema = z.object({
   documento: z
     .string()
     .trim()
-    .refine((val) => validarDocumento(val), {
+    .refine((val) => val === "" || validarDocumento(val), {
       message: "Informe um CPF ou CNPJ válido.",
     })
-    .transform((val) => limparDocumento(val)),
+    .transform((val) => val === "" ? DOCUMENTO_A_INFORMAR : limparDocumento(val)),
   endereco: z
     .string()
     .trim()

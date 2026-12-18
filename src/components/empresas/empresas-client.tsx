@@ -125,7 +125,7 @@ export function EmpresasClient({
     form.reset({
       nome: emp.nome,
       proprietario: emp.proprietario,
-      documento: formatarDocumento(emp.documento),
+      documento: formatarDocumento(emp.documento) === "A informar" ? "" : formatarDocumento(emp.documento),
       endereco: emp.endereco,
       tipo_consultoria_id: emp.tipo_consultoria_id,
       status: emp.status,
@@ -590,7 +590,7 @@ export function EmpresasClient({
               {editando ? "Editar empresa" : "Nova empresa atendida"}
             </DialogTitle>
             <DialogDescription>
-              CNPJ ou CPF é validado automaticamente antes de gravar.
+              O CPF ou CNPJ pode ser informado depois. Quando preenchido, será validado antes de gravar.
             </DialogDescription>
           </DialogHeader>
 
@@ -632,7 +632,7 @@ export function EmpresasClient({
                 <Label htmlFor="emp-doc">CNPJ ou CPF</Label>
                 <Input
                   id="emp-doc"
-                  placeholder="00.000.000/0001-00"
+                  placeholder="Opcional · informar depois"
                   {...form.register("documento")}
                 />
                 {form.formState.errors.documento && (
