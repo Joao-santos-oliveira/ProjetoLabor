@@ -11,10 +11,14 @@ import {
   FileSignature,
   Plus,
   RotateCcw,
+  Pencil,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
   arquivarContratoAction,
+  atualizarContratoAction,
+  excluirContratoArquivadoAction,
   criarContratoAction,
 } from "@/app/(app)/empresas/actions";
 import {
@@ -45,6 +49,7 @@ import {
   diasParaVencimento,
   formatarDataBR,
   progressoVigencia,
+  resumirRecebimentosContrato,
 } from "@/lib/contracts";
 import { formatarMoeda, parseMoedaInput } from "@/lib/money";
 import {
@@ -53,6 +58,7 @@ import {
 } from "@/lib/validators/empresas";
 import type {
   ContratoComEmpresa,
+  LancamentoComRelacoes,
   EmpresaComRelacoes,
   StatusContrato,
   TipoConsultoria,
@@ -60,26 +66,28 @@ import type {
 
 interface ContratosClientProps {
   contratosIniciais: ContratoComEmpresa[];
+  lancamentos: LancamentoComRelacoes[];
   empresas: EmpresaComRelacoes[];
   tiposConsultoria: TipoConsultoria[];
   podeEditar: boolean;
-  isDevPreview: boolean;
 }
 
-type FiltroContrato = "todos" | "radar" | "ativos" | "historico";
+type FiltroContrato = "todos" | "radar" | "ativos" | "historico" | "arquivados";
 
 export function ContratosClient({
   contratosIniciais,
+  lancamentos,
   empresas,
   tiposConsultoria,
   podeEditar,
-  isDevPreview,
 }: ContratosClientProps) {
   const [contratos, setContratos] =
     React.useState<ContratoComEmpresa[]>(contratosIniciais);
   const [filtro, setFiltro] = React.useState<FiltroContrato>("todos");
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [salvando, setSalvando] = React.useState(false);
+  const [editando, setEditando] = React.useState<ContratoComEmpresa | null>(null);
+  const [excluindo, setExcluindo] = React.useState<ContratoComEmpresa | null>(null);
 
   const [datasPadrao] = React.useState(() => {
     const hoje = new Date();
@@ -101,6 +109,7 @@ export function ContratosClient({
       valor: "",
       status: "ativo",
       observacao: "",
+      obrigacoes: "",
     },
   });
 
@@ -122,6 +131,7 @@ export function ContratosClient({
     [contratos]
   );
 
+  const arquivados = contratos.filter((c) => c.arquivado_em !== null);
   const ativos = naoArquivados.filter((c) => c.status === "ativo");
   const emRadar = ativos.filter((c) => {
     const a = classificarAlertaContrato(c.status, c.data_fim);
@@ -157,6 +167,7 @@ export function ContratosClient({
   ];
 
   const filtrados = React.useMemo(() => {
+    if (filtro === "arquivados") return contratos.filter((c) => c.arquivado_em !== null);
     return naoArquivados.filter((c) => {
       if (filtro === "ativos") return c.status === "ativo";
       if (filtro === "historico") return c.status !== "ativo";
@@ -166,11 +177,11 @@ export function ContratosClient({
       }
       return true;
     });
-  }, [naoArquivados, filtro]);
+  }, [naoArquivados, contratos, filtro]);
 
   async function onSubmit(values: ContratoFormInput) {
     setSalvando(true);
-    const res = await criarContratoAction(values);
+    const res = editando ? await atualizarContratoAction(editando.id, values) : await criarContratoAction(values);
     setSalvando(false);
 
     if (!res.ok) {
@@ -178,7 +189,15 @@ export function ContratosClient({
       return;
     }
 
-    if (isDevPreview) {
+    if (editando) {
+      setContratos((prev) => prev.map((c) => c.id === editando.id ? { ...c,
+        tipo_consultoria_id: values.tipo_consultoria_id ?? null,
+        tipo_consultoria_nome: tiposConsultoria.find((t) => t.id === values.tipo_consultoria_id)?.nome ?? null,
+        data_inicio: values.data_inicio, data_fim: values.data_fim,
+        valor_centavos: parseMoedaInput(values.valor) ?? 0, status: values.status ?? "ativo",
+        observacao: values.observacao || null, obrigacoes: values.obrigacoes || null,
+      } : c));
+    } else {
       const agora = new Date().toISOString();
       const novo: ContratoComEmpresa = {
         id: res.id ?? `ctr-local-${crypto.randomUUID()}`,
@@ -195,6 +214,7 @@ export function ContratosClient({
         status: (values.status ?? "ativo") as StatusContrato,
         arquivo_url: null,
         observacao: values.observacao ?? null,
+        obrigacoes: values.obrigacoes ?? null,
         criado_em: agora,
         atualizado_em: agora,
         arquivado_em: null,
@@ -204,6 +224,7 @@ export function ContratosClient({
 
     toast.success(res.message);
     form.reset();
+    setEditando(null);
     setDialogOpen(false);
   }
 
@@ -216,7 +237,7 @@ export function ContratosClient({
     }
 
     const novoArquivado = vaiArquivar ? new Date().toISOString() : null;
-    if (isDevPreview) {
+    {
       setContratos((prev) =>
         prev.map((item) =>
           item.id === c.id ? { ...item, arquivado_em: novoArquivado } : item
@@ -231,7 +252,7 @@ export function ContratosClient({
           onClick: async () => {
             const undo = await arquivarContratoAction(c.id, c.empresa_id, false);
             if (undo.ok) {
-              if (isDevPreview) {
+              {
                 setContratos((prev) =>
                   prev.map((item) =>
                     item.id === c.id ? { ...item, arquivado_em: null } : item
@@ -267,7 +288,7 @@ export function ContratosClient({
 
         {podeEditar && (
           <Button
-            onClick={() => setDialogOpen(true)}
+            onClick={() => { setEditando(null); form.reset(); setDialogOpen(true); }}
             disabled={empresas.length === 0}
           >
             <Plus className="h-4 w-4" />
@@ -287,6 +308,7 @@ export function ContratosClient({
             { id: "radar", label: `Em radar (${emRadar.length})` },
             { id: "ativos", label: "Ativos" },
             { id: "historico", label: "Renovados e encerrados" },
+            { id: "arquivados", label: `Arquivados (${arquivados.length})` },
           ] as { id: FiltroContrato; label: string }[]
         ).map((item) => (
           <button
@@ -321,6 +343,7 @@ export function ContratosClient({
             const alerta = classificarAlertaContrato(c.status, c.data_fim);
             const dias = diasParaVencimento(c.data_fim);
             const pct = progressoVigencia(c.data_inicio, c.data_fim);
+            const recebimentos = resumirRecebimentosContrato(c.id, lancamentos);
 
             return (
               <div
@@ -375,13 +398,27 @@ export function ContratosClient({
                     <p className="font-display text-xl font-extrabold text-primary tabular-nums">
                       {formatarMoeda(c.valor_centavos)}
                     </p>
+                    {podeEditar && !c.arquivado_em && (
+                      <Button variant="ghost" size="icon" aria-label="Editar contrato" onClick={() => {
+                        setEditando(c);
+                        form.reset({ empresa_id: c.empresa_id, tipo_consultoria_id: c.tipo_consultoria_id,
+                          data_inicio: c.data_inicio, data_fim: c.data_fim,
+                          valor: (c.valor_centavos / 100).toFixed(2).replace(".", ","),
+                          status: c.status, observacao: c.observacao ?? "", obrigacoes: c.obrigacoes ?? "" });
+                        setDialogOpen(true);
+                      }}><Pencil className="h-4 w-4" /></Button>
+                    )}
+                    {podeEditar && c.arquivado_em && (
+                      <Button variant="ghost" size="icon" aria-label="Excluir contrato arquivado"
+                        onClick={() => setExcluindo(c)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                    )}
                     {podeEditar && (
                       <Button
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8"
                         onClick={() => handleArquivar(c)}
-                        aria-label="Arquivar contrato"
+                        aria-label={c.arquivado_em ? "Restaurar contrato" : "Arquivar contrato"}
                       >
                         {c.arquivado_em ? (
                           <RotateCcw className="h-3.5 w-3.5" />
@@ -408,9 +445,16 @@ export function ContratosClient({
                   </div>
                 )}
 
+                <div className="mt-4 grid gap-3 rounded-xl bg-secondary/40 p-3 text-sm sm:grid-cols-2">
+                  <div><p className="text-xs text-muted-foreground">Recebido em lançamentos vinculados</p>
+                    <p className="font-bold text-primary">{formatarMoeda(recebimentos.recebido)}</p></div>
+                  <div><p className="text-xs text-muted-foreground">A receber em lançamentos vinculados</p>
+                    <p className="font-bold">{formatarMoeda(recebimentos.aReceber)}</p></div>
+                </div>
+                {c.obrigacoes && <p className="mt-3 whitespace-pre-wrap text-sm"><strong>Obrigações</strong><br />{c.obrigacoes}</p>}
                 {c.observacao && (
                   <p className="mt-3 text-xs text-muted-foreground">
-                    {c.observacao}
+                    <strong>Observações</strong><br />{c.observacao}
                   </p>
                 )}
               </div>
@@ -419,11 +463,28 @@ export function ContratosClient({
         </div>
       )}
 
+      <Dialog open={!!excluindo} onOpenChange={(open) => { if (!open) setExcluindo(null); }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Excluir contrato definitivamente?</DialogTitle>
+            <DialogDescription>O contrato de {excluindo?.empresa_nome} será excluído. Contratos com lançamentos vinculados serão preservados.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter><Button variant="outline" onClick={() => setExcluindo(null)}>Cancelar</Button>
+            <Button variant="destructive" disabled={salvando} onClick={async () => {
+              if (!excluindo) return;
+              setSalvando(true);
+              const res = await excluirContratoArquivadoAction(excluindo.id);
+              setSalvando(false);
+              if (!res.ok) { toast.error(res.message); return; }
+              setContratos((prev) => prev.filter((c) => c.id !== excluindo.id));
+              setExcluindo(null); toast.success(res.message);
+            }}>Excluir definitivamente</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
       {/* Modal Novo Contrato */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="sm:max-w-lg">
+      <Dialog open={dialogOpen} onOpenChange={(open) => { setDialogOpen(open); if (!open) setEditando(null); }}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Registrar novo contrato</DialogTitle>
+            <DialogTitle>{editando ? "Editar contrato" : "Registrar novo contrato"}</DialogTitle>
             <DialogDescription>
               Vincule o contrato a uma empresa atendida pela Labor.
             </DialogDescription>
@@ -437,6 +498,7 @@ export function ContratosClient({
             <div className="space-y-1.5">
               <Label htmlFor="ctr-empresa">Empresa</Label>
               <Select
+                disabled={!!editando}
                 value={empresaSelecionada}
                 onValueChange={(v) => form.setValue("empresa_id", v)}
               >
@@ -487,7 +549,7 @@ export function ContratosClient({
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label htmlFor="ctr-valor-global">Valor (R$)</Label>
+                <Label htmlFor="ctr-valor-global">Valor contratado (R$)</Label>
                 <Input
                   id="ctr-valor-global"
                   placeholder="3.500,00"
@@ -554,6 +616,12 @@ export function ContratosClient({
               />
             </div>
 
+            <div className="space-y-1.5">
+              <Label htmlFor="ctr-obrigacoes">Obrigações</Label>
+              <textarea id="ctr-obrigacoes" className="min-h-24 w-full rounded-xl border border-input bg-card p-3 text-sm"
+                placeholder="Entregas, responsabilidades e prazos" {...form.register("obrigacoes")} />
+              {form.formState.errors.obrigacoes && <p className="text-xs text-destructive">{form.formState.errors.obrigacoes.message}</p>}
+            </div>
             <DialogFooter>
               <Button
                 type="button"
@@ -563,7 +631,7 @@ export function ContratosClient({
                 Cancelar
               </Button>
               <Button type="submit" disabled={salvando}>
-                {salvando ? "Salvando..." : "Salvar contrato"}
+                {salvando ? "Salvando..." : editando ? "Atualizar contrato" : "Salvar contrato"}
               </Button>
             </DialogFooter>
           </form>

@@ -7,6 +7,7 @@ import { DashboardPdf } from "@/components/financeiro/dashboard-pdf";
 import { lerConfiguracaoFinanceira, type ConfiguracaoFinanceira } from "@/lib/configuracao-financeira";
 import {
   Archive,
+  Trash2,
   ArrowDownRight,
   ArrowUpRight,
   Building2,
@@ -27,6 +28,8 @@ import { toast } from "sonner";
 import { gerarExcelFinanceiro } from "@/app/(app)/financeiro/exportacao";
 import {
   arquivarLancamentoAction,
+  removerMesFinanceiroAction,
+  restaurarMesFinanceiroAction,
   abrirCompetenciaFinanceiraAction,
   atualizarLancamentoInlineAction,
   criarContaBancariaAction,
@@ -129,6 +132,11 @@ export function FinanceiroClient({
   const [novoMesAberto, setNovoMesAberto] = React.useState(false);
   const [novoMes, setNovoMes] = React.useState(competencia);
   const [abrindoMes, setAbrindoMes] = React.useState(false);
+  const [removerMesAberto, setRemoverMesAberto] = React.useState(false);
+  const [removendoMes, setRemovendoMes] = React.useState(false);
+  const [restaurarMesAberto, setRestaurarMesAberto] = React.useState(false);
+  const [mesParaRestaurar, setMesParaRestaurar] = React.useState("");
+  const [mesesRemovidos, setMesesRemovidos] = React.useState<Record<string, string[]>>({});
   const [exportandoExcel, setExportandoExcel] = React.useState(false);
   const [salvandoRapido, setSalvandoRapido] = React.useState(false);
   const [modoApresentacao, setModoApresentacao] = React.useState(false);
@@ -157,6 +165,7 @@ export function FinanceiroClient({
     descricao: string;
     favorecido: string;
     categoria_id: string;
+    contrato_id: string;
     forma_pagamento: FormaPagamento;
     status: StatusLancamento;
     valor: string;
@@ -170,6 +179,7 @@ export function FinanceiroClient({
     descricao: string;
     favorecido: string;
     categoria_id: string;
+    contrato_id: string;
     conta_bancaria_id: string;
     forma_pagamento: FormaPagamento;
     status: StatusLancamento;
@@ -181,6 +191,7 @@ export function FinanceiroClient({
     descricao: "",
     favorecido: "",
     categoria_id: categorias.find((c) => c.tipo === "receita")?.id ?? "",
+    contrato_id: "",
     conta_bancaria_id: "nenhuma",
     forma_pagamento: "pix",
     status: "pago",
@@ -254,6 +265,7 @@ export function FinanceiroClient({
     [notinhas, empresaId]
   );
 
+  const mesesArquivados = Object.keys(empresas.find((e) => e.id === empresaId)?.competencias_arquivadas ?? {});
   const mesesDisponiveis = React.useMemo(() => {
     const set = new Set<string>([dataHoje().slice(0, 7), competencia]);
     for (const mes of empresas.find((e) => e.id === empresaId)?.competencias_financeiras ?? []) set.add(mes);
@@ -261,8 +273,9 @@ export function FinanceiroClient({
     for (const l of lancamentosEmpresa) {
       set.add(l.competencia);
     }
-    return Array.from(set).sort();
-  }, [lancamentosEmpresa, competencia, empresas, empresaId, mesesAbertos]);
+    const arquivados = empresas.find((e) => e.id === empresaId)?.competencias_arquivadas ?? {};
+    return Array.from(set).filter((m) => !(mesesRemovidos[empresaId] ?? []).includes(m) && !arquivados[m]).sort();
+  }, [lancamentosEmpresa, competencia, empresas, empresaId, mesesAbertos, mesesRemovidos]);
 
   const dre = React.useMemo(
     () =>
@@ -316,7 +329,7 @@ export function FinanceiroClient({
     [textoImportacao, tipoImportacao, competencia]
   );
 
-  const podeEditarTela = podeEditar && !modoApresentacao;
+  const podeEditarTela = podeEditar && !modoApresentacao && !mesesArquivados.includes(competencia);
 
   // Linha rápida no topo da planilha (estilo Excel): digita e aperta Enter
   const [rapido, setRapido] = React.useState<{
@@ -347,6 +360,9 @@ export function FinanceiroClient({
     if (!empresaId || !novoMes || abrindoMes) return;
     setAbrindoMes(true);
     try {
+      if (mesesArquivados.includes(novoMes) || (mesesRemovidos[empresaId] ?? []).includes(novoMes)) {
+        toast.error("Este mês está arquivado. Use Restaurar meses."); return;
+      }
       const resposta = await abrirCompetenciaFinanceiraAction(empresaId, novoMes);
       if (!resposta.ok) { toast.error(resposta.message); return; }
       setMesesAbertos((prev) => ({ ...prev, [empresaId]: [...(prev[empresaId] ?? []), novoMes] }));
@@ -458,6 +474,7 @@ export function FinanceiroClient({
       descricao: "",
       favorecido: "",
       categoria_id: primeiraCat,
+      contrato_id: "",
       conta_bancaria_id: contasEmpresa[0]?.id ?? "nenhuma",
       forma_pagamento: "pix",
       status: "pago",
@@ -475,6 +492,7 @@ export function FinanceiroClient({
     const res = await criarLancamentoAction({
       empresa_id: empresaId,
       categoria_id: novoLanc.categoria_id,
+      contrato_id: novoLanc.contrato_id || null,
       conta_bancaria_id:
         novoLanc.conta_bancaria_id === "nenhuma"
           ? null
@@ -505,6 +523,7 @@ export function FinanceiroClient({
         id: res.id ?? `lanc-${crypto.randomUUID()}`,
         empresa_id: empresaId,
         categoria_id: novoLanc.categoria_id,
+        contrato_id: novoLanc.contrato_id || null,
         conta_bancaria_id: conta?.id ?? null,
         tipo: novoLanc.tipo,
         data_lancamento: novoLanc.data_lancamento,
@@ -538,6 +557,7 @@ export function FinanceiroClient({
       descricao: l.descricao,
       favorecido: l.favorecido,
       categoria_id: l.categoria_id,
+      contrato_id: l.contrato_id ?? "",
       forma_pagamento: l.forma_pagamento,
       status: l.status,
       valor: centavosParaReais(l.valor_centavos).toFixed(2).replace(".", ","),
@@ -551,6 +571,7 @@ export function FinanceiroClient({
     const res = await atualizarLancamentoInlineAction(original.id, {
       empresa_id: original.empresa_id,
       categoria_id: draftInline.categoria_id,
+      contrato_id: draftInline.contrato_id || null,
       conta_bancaria_id: original.conta_bancaria_id,
       tipo: original.tipo,
       data_lancamento: draftInline.data_lancamento,
@@ -582,6 +603,7 @@ export function FinanceiroClient({
               descricao: draftInline.descricao,
               favorecido: draftInline.favorecido,
               categoria_id: draftInline.categoria_id,
+              contrato_id: draftInline.contrato_id || null,
               categoria_nome: cat?.nome ?? item.categoria_nome,
               grupo_dre: cat?.grupo_dre ?? item.grupo_dre,
               forma_pagamento: draftInline.forma_pagamento,
@@ -596,6 +618,20 @@ export function FinanceiroClient({
     setEditandoId(null);
     setDraftInline(null);
     toast.success("Salvo");
+  }
+
+  async function removerMesSelecionado() {
+    setRemovendoMes(true);
+    const res = await removerMesFinanceiroAction(empresaId, competencia).catch(() => ({ ok: false, message: "Não foi possível remover o mês." }));
+    setRemovendoMes(false);
+    if (!res.ok) { toast.error(res.message); return; }
+    const agora = new Date().toISOString();
+    setLancamentos((prev) => prev.map((l) => l.empresa_id === empresaId && l.competencia === competencia && !l.arquivado_em ? { ...l, arquivado_em: agora } : l));
+    setNotinhas((prev) => prev.map((n) => n.empresa_id === empresaId && n.competencia === competencia && !n.arquivado_em ? { ...n, arquivado_em: agora } : n));
+    setMesesRemovidos((prev) => ({ ...prev, [empresaId]: [...(prev[empresaId] ?? []), competencia] }));
+    setRemoverMesAberto(false);
+    toast.success(res.message);
+    window.location.reload();
   }
 
   async function arquivarComDesfazer(l: LancamentoComRelacoes) {
@@ -894,6 +930,7 @@ export function FinanceiroClient({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
+              {!mesesDisponiveis.includes(competencia) && <SelectItem value={competencia} disabled>{formatarCompetenciaCurta(competencia)} · arquivado</SelectItem>}
               {mesesDisponiveis.map((m) => (
                 <SelectItem key={m} value={m}>
                   {formatarCompetenciaCurta(m)}
@@ -915,6 +952,44 @@ export function FinanceiroClient({
                   <Input id="novo-mes" type="month" value={novoMes} onChange={(e) => setNovoMes(e.target.value)} required />
                   <Button type="submit" disabled={abrindoMes}>{abrindoMes ? "Abrindo..." : "Abrir planilha"}</Button>
                 </form>
+              </DialogContent>
+            </Dialog>
+          )}
+
+          {podeEditar && empresaId && !modoApresentacao && (
+            <Dialog open={removerMesAberto} onOpenChange={setRemoverMesAberto}>
+              <Button variant="outline" onClick={() => setRemoverMesAberto(true)}><Trash2 className="h-4 w-4" /> Remover mês</Button>
+              <DialogContent>
+                <DialogHeader><DialogTitle>Remover {formatarCompetenciaExtenso(competencia)}?</DialogTitle>
+                  <DialogDescription>Os lançamentos e notinhas de {empresaAtual?.nome} nesta competência serão arquivados e sairão da planilha.</DialogDescription>
+                </DialogHeader>
+                <DialogFooter><Button variant="outline" onClick={() => setRemoverMesAberto(false)}>Cancelar</Button>
+                  <Button variant="destructive" disabled={removendoMes} onClick={() => void removerMesSelecionado()}>{removendoMes ? "Removendo..." : "Remover mês"}</Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+          )}
+
+          {podeEditar && empresaId && !modoApresentacao && (mesesArquivados.length > 0 || (mesesRemovidos[empresaId] ?? []).length > 0) && (
+            <Dialog open={restaurarMesAberto} onOpenChange={setRestaurarMesAberto}>
+              <Button variant="outline" onClick={() => {
+                setMesParaRestaurar([...new Set([...mesesArquivados, ...(mesesRemovidos[empresaId] ?? [])])][0] ?? "");
+                setRestaurarMesAberto(true);
+              }}><Archive className="h-4 w-4" /> Restaurar meses</Button>
+              <DialogContent><DialogHeader><DialogTitle>Restaurar mês arquivado</DialogTitle>
+                <DialogDescription>Recupere os lançamentos arquivados junto com o mês.</DialogDescription></DialogHeader>
+                <select className="h-10 rounded-xl border border-input bg-card px-3" value={mesParaRestaurar}
+                  onChange={(e) => setMesParaRestaurar(e.target.value)}>
+                  {[...new Set([...mesesArquivados, ...(mesesRemovidos[empresaId] ?? [])])].sort().map((m) =>
+                    <option key={m} value={m}>{formatarCompetenciaExtenso(m)}</option>)}
+                </select>
+                <DialogFooter><Button disabled={!mesParaRestaurar || removendoMes} onClick={async () => {
+                  setRemovendoMes(true);
+                  const res = await restaurarMesFinanceiroAction(empresaId, mesParaRestaurar).catch(() => ({ ok: false, message: "Falha ao restaurar." }));
+                  setRemovendoMes(false);
+                  if (!res.ok) { toast.error(res.message); return; }
+                  window.location.reload();
+                }}>Restaurar</Button></DialogFooter>
               </DialogContent>
             </Dialog>
           )}
@@ -1030,6 +1105,7 @@ export function FinanceiroClient({
             <TabsTrigger value="graficos">Evolução & Gráficos</TabsTrigger>
           </TabsList>
 
+          {mesesArquivados.includes(competencia) && <p className="text-sm text-muted-foreground">Esta competência está arquivada. Use Restaurar meses para acessá-la.</p>}
           {podeEditarTela && (
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -1273,6 +1349,15 @@ export function FinanceiroClient({
                               />
                             </td>
                             <td className="px-3 py-2">
+                              {l.tipo === "receita" && (
+                                <select aria-label="Contrato da receita" value={draftInline.contrato_id}
+                                  onChange={(e) => setDraftInline({ ...draftInline, contrato_id: e.target.value })}
+                                  className="mb-1 h-8 w-full rounded-md border border-input bg-card px-2 text-xs">
+                                  <option value="">Sem contrato</option>
+                                  {contratos.filter((c) => c.empresa_id === empresaId && (!c.arquivado_em || c.id === draftInline.contrato_id)).map((c) =>
+                                    <option key={c.id} value={c.id}>{c.tipo_consultoria_nome ?? "Contrato"} · {formatarDataBR(c.data_inicio)}</option>)}
+                                </select>
+                              )}
                               <Input
                                 value={draftInline.descricao}
                                 onChange={(e) =>
@@ -1465,7 +1550,7 @@ export function FinanceiroClient({
                                   size="icon"
                                   className="h-7 w-7 text-muted-foreground hover:text-destructive"
                                   onClick={() => arquivarComDesfazer(l)}
-                                  aria-label="Arquivar linha"
+                                  aria-label="Remover linha (arquivar)"
                                 >
                                   <Archive className="h-3.5 w-3.5" />
                                 </Button>
@@ -2017,6 +2102,18 @@ export function FinanceiroClient({
           </DialogHeader>
 
           <form onSubmit={salvarNovoLancamento} className="space-y-4">
+            {novoLanc.tipo === "receita" && (
+              <div className="space-y-1.5">
+                <Label htmlFor="receita-contrato">Contrato vinculado (opcional)</Label>
+                <select id="receita-contrato" value={novoLanc.contrato_id}
+                  onChange={(e) => setNovoLanc({ ...novoLanc, contrato_id: e.target.value })}
+                  className="h-10 w-full rounded-xl border border-input bg-card px-3 text-sm">
+                  <option value="">Sem contrato</option>
+                  {contratos.filter((c) => c.empresa_id === empresaId && !c.arquivado_em).map((c) =>
+                    <option key={c.id} value={c.id}>{c.tipo_consultoria_nome ?? "Contrato"} · {formatarDataBR(c.data_inicio)}</option>)}
+                </select>
+              </div>
+            )}
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label>Data</Label>

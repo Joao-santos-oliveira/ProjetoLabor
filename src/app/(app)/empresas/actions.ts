@@ -209,6 +209,7 @@ export async function criarContratoAction(
       valor_centavos: valorCentavos,
       status: parsed.data.status,
       observacao: parsed.data.observacao || null,
+      obrigacoes: parsed.data.obrigacoes || null,
     })
     .select("id")
     .single<{ id: string }>();
@@ -277,3 +278,34 @@ export async function arquivarContratoAction(
   };
 }
 
+
+export async function atualizarContratoAction(id: string, dados: ContratoFormInput): Promise<ActionResponse> {
+  const parsed = contratoSchema.safeParse(dados);
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Contrato inválido." };
+  const valor = parseMoedaInput(parsed.data.valor);
+  if (valor === null || valor < 0) return { ok: false, message: "Valor inválido." };
+  const { perfil, isDevPreview } = await getCurrentSessionProfile();
+  if (isDevPreview) return { ok: true, id, message: "Contrato atualizado na prévia." };
+  if (!perfil || !podeEditarDados(perfil.papel)) return { ok: false, message: "Sem permissão para editar contratos." };
+  const supabase = await createClient();
+  const { error } = await supabase.from("contratos").update({
+    tipo_consultoria_id: parsed.data.tipo_consultoria_id || null,
+    data_inicio: parsed.data.data_inicio, data_fim: parsed.data.data_fim,
+    valor_centavos: valor, status: parsed.data.status,
+    observacao: parsed.data.observacao || null, obrigacoes: parsed.data.obrigacoes || null,
+  }).eq("id", id);
+  if (error) return { ok: false, message: "Não foi possível atualizar o contrato. Confira a migração." };
+  revalidatePath("/contratos"); revalidatePath("/financeiro"); revalidatePath("/empresas"); revalidatePath("/");
+  return { ok: true, id, message: "Contrato atualizado." };
+}
+
+export async function excluirContratoArquivadoAction(id: string): Promise<ActionResponse> {
+  const { perfil, isDevPreview } = await getCurrentSessionProfile();
+  if (isDevPreview) return { ok: true, id, message: "Contrato removido na prévia." };
+  if (!perfil || !podeEditarDados(perfil.papel)) return { ok: false, message: "Sem permissão para excluir contratos." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("contratos").delete().eq("id", id).not("arquivado_em", "is", null).select("id");
+  if (error || !data?.length) return { ok: false, message: "Contrato não excluído. Arquive-o primeiro ou verifique os vínculos." };
+  revalidatePath("/contratos"); revalidatePath("/financeiro"); revalidatePath("/empresas"); revalidatePath("/");
+  return { ok: true, id, message: "Contrato excluído definitivamente." };
+}

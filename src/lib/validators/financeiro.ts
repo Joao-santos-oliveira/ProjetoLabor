@@ -4,6 +4,7 @@ import { parseMoedaInput } from "@/lib/money";
 export const lancamentoSchema = z.object({
   empresa_id: z.string().min(1, "Selecione a empresa."),
   categoria_id: z.string().min(1, "Selecione a categoria."),
+  contrato_id: z.string().nullable().optional(),
   conta_bancaria_id: z.string().nullable().optional(),
   tipo: z.enum(["receita", "despesa"]),
   data_lancamento: z

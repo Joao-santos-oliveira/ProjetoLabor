@@ -55,6 +55,7 @@ export const contratoSchema = z
       ),
     status: z.enum(["ativo", "encerrado", "renovado"]).default("ativo"),
     observacao: z.string().trim().max(500, "Observação muito longa.").optional(),
+    obrigacoes: z.string().trim().max(3000, "Obrigações muito longas.").optional(),
   })
   .refine((data) => data.data_fim >= data.data_inicio, {
     message: "A data final deve ser igual ou posterior à data de início.",

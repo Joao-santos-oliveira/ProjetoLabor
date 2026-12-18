@@ -109,3 +109,15 @@ export function gerarCsvEmpresas(empresas: EmpresaComRelacoes[]): string {
   return "\uFEFF" + [cabecalho.join(";"), ...linhas.map((l) => l.join(";"))].join("\r\n");
 }
 
+
+export function resumirRecebimentosContrato(
+  contratoId: string,
+  lancamentos: { contrato_id?: string | null; tipo: string; status: string; arquivado_em: string | null; valor_centavos: number }[]
+) {
+  return lancamentos.reduce((resumo, lancamento) => {
+    if (lancamento.contrato_id !== contratoId || lancamento.tipo !== "receita" || lancamento.arquivado_em) return resumo;
+    if (lancamento.status === "pago") resumo.recebido += lancamento.valor_centavos;
+    if (lancamento.status === "pendente") resumo.aReceber += lancamento.valor_centavos;
+    return resumo;
+  }, { recebido: 0, aReceber: 0 });
+}

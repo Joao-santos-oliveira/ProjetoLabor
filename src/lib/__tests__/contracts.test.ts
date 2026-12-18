@@ -5,6 +5,7 @@ import {
   formatarDataBR,
   gerarCsvEmpresas,
   progressoVigencia,
+  resumirRecebimentosContrato,
 } from "@/lib/contracts";
 
 describe("contract helpers (Fase 2)", () => {
@@ -57,3 +58,13 @@ describe("contract helpers (Fase 2)", () => {
   });
 });
 
+
+
+it("soma apenas receitas vinculadas e não arquivadas ao contrato", () => {
+  const base = { contrato_id: "c1", tipo: "receita", status: "pago", arquivado_em: null, valor_centavos: 100 };
+  expect(resumirRecebimentosContrato("c1", [
+    base, { ...base, status: "pendente", valor_centavos: 250 },
+    { ...base, contrato_id: "c2" }, { ...base, tipo: "despesa" },
+    { ...base, arquivado_em: "2026-12-01" },
+  ])).toEqual({ recebido: 100, aReceber: 250 });
+});

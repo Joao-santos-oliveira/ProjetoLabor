@@ -74,6 +74,7 @@ export interface TipoConsultoria extends TimestampColumns {
 
 export interface Empresa extends TimestampColumns {
   competencias_financeiras?: string[] | null;
+  competencias_arquivadas?: Record<string, string> | null;
   configuracao_financeira?: import("@/lib/configuracao-financeira").ConfiguracaoFinanceira | null;
   id: string;
   nome: string;
@@ -94,6 +95,7 @@ export interface Contrato extends TimestampColumns {
   status: StatusContrato;
   arquivo_url: string | null;
   observacao: string | null;
+  obrigacoes?: string | null;
 }
 
 export interface EmpresaComRelacoes extends Empresa {
@@ -132,6 +134,7 @@ export interface Lancamento extends TimestampColumns {
   id: string;
   empresa_id: string;
   categoria_id: string;
+  contrato_id?: string | null;
   conta_bancaria_id: string | null;
   tipo: TipoLancamento;
   data_lancamento: string;
