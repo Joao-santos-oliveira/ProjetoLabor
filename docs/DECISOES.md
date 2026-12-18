@@ -29,6 +29,10 @@ Este documento separa claramente:
 
 ## Parte 2 — Decisões de Negócio para Confirmar com Você e Seu Pai
 
+### Implementação dos ajustes financeiros em 18/12/2026
+
+As opções por empresa previstas na DEC-014 incluem regime padrão, visibilidade de Notinhas e painel de honorários. A taxa de cartão estimada usa as vendas em crédito e débito. A depreciação estimada usa o EBITDA positivo. Em meses com lançamento real correspondente, a estimativa é omitida. O painel apresenta o valor integral dos contratos ativos no período, sem conciliação automática de pagamentos. Os percentuais permanecem opcionais e devem ser conferidos com o responsável.
+
 > Com a análise das duas planilhas reais e a entrega das Fases 1 a 5, `PEND-001` e `PEND-002` foram resolvidas no código e geraram **4 confirmações específicas de regra de negócio (`PEND-009` a `PEND-012`)** observadas dentro das fórmulas do Excel enviado:
 
 | ID | Origem | O que precisa ser decidido / confirmado | Como já funciona hoje no sistema |

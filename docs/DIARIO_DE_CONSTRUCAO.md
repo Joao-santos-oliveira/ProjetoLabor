@@ -1,5 +1,19 @@
 # Diário de Construção — Como Cada Parte Foi Feita
 
+## 18/12/2026 — Meses, Excel e gráficos
+
+- A opção Novo mês abre um período vazio por empresa e preserva os lançamentos anteriores.
+- A exportação XLSX inclui cabeçalhos, formatação monetária, filtros, totais e fórmulas.
+- Os gráficos oferecem barras e linhas mensais, distribuição em pizza e ranking por categoria ou forma de pagamento.
+- A migração `202612180002_competencias_financeiras.sql` registra meses abertos sem lançamentos.
+
+## 18/12/2026 — Rotina financeira
+
+- Corrigidas as alturas das barras e a apuração de entradas e saídas nos gráficos.
+- Adicionados ajustes por empresa, estimativas opcionais na DRE e painel de honorários.
+- A seleção de período atualiza a data da linha rápida. O lançamento aguarda a gravação para evitar envios repetidos.
+- A migração de configuração financeira deve ser aplicada ao banco para persistir as preferências.
+
 Este documento registra, em linguagem direta e organizada por módulo, **o que foi construído**, **como funciona por dentro**, **onde cada arquivo está** e **como testar**.
 
 ---

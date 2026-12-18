@@ -1,7 +1,10 @@
 ﻿"use client";
 
 import * as React from "react";
-import { motion } from "motion/react";
+import { ConfiguracaoFinanceiraDialog } from "@/components/financeiro/configuracao-financeira-dialog";
+import { GraficosFinanceiros } from "@/components/financeiro/graficos-financeiros";
+import { DashboardPdf } from "@/components/financeiro/dashboard-pdf";
+import { lerConfiguracaoFinanceira, type ConfiguracaoFinanceira } from "@/lib/configuracao-financeira";
 import {
   Archive,
   ArrowDownRight,
@@ -21,8 +24,10 @@ import {
   Upload,
 } from "lucide-react";
 import { toast } from "sonner";
+import { gerarExcelFinanceiro } from "@/app/(app)/financeiro/exportacao";
 import {
   arquivarLancamentoAction,
+  abrirCompetenciaFinanceiraAction,
   atualizarLancamentoInlineAction,
   criarContaBancariaAction,
   criarLancamentoAction,
@@ -71,6 +76,7 @@ import { cn } from "@/lib/utils";
 import type {
   Categoria,
   ContaBancaria,
+  ContratoComEmpresa,
   EmpresaComRelacoes,
   FormaPagamento,
   LancamentoComRelacoes,
@@ -86,12 +92,16 @@ interface FinanceiroClientProps {
   contasIniciais: ContaBancaria[];
   lancamentosIniciais: LancamentoComRelacoes[];
   notinhasIniciais: Notinha[];
+  contratos: ContratoComEmpresa[];
   empresaInicialId?: string;
   podeEditar: boolean;
   isDevPreview: boolean;
 }
 
-const MESES_PADRAO = ["2026-12"];
+function dataHoje() {
+  const hoje = new Date();
+  return `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, "0")}-${String(hoje.getDate()).padStart(2, "0")}`;
+}
 
 export function FinanceiroClient({
   empresas,
@@ -99,9 +109,9 @@ export function FinanceiroClient({
   contasIniciais,
   lancamentosIniciais,
   notinhasIniciais,
+  contratos,
   empresaInicialId,
   podeEditar,
-  isDevPreview,
 }: FinanceiroClientProps) {
   const [empresaId, setEmpresaId] = React.useState<string>(() => {
     if (
@@ -113,9 +123,21 @@ export function FinanceiroClient({
     return empresas[0]?.id ?? "";
   });
 
-  const [competencia, setCompetencia] = React.useState<string>("2026-12");
+  const [competencia, setCompetencia] = React.useState<string>(() => dataHoje().slice(0, 7));
+  const [aba, setAba] = React.useState("planilha");
+  const [mesesAbertos, setMesesAbertos] = React.useState<Record<string, string[]>>({});
+  const [novoMesAberto, setNovoMesAberto] = React.useState(false);
+  const [novoMes, setNovoMes] = React.useState(competencia);
+  const [abrindoMes, setAbrindoMes] = React.useState(false);
+  const [exportandoExcel, setExportandoExcel] = React.useState(false);
+  const [salvandoRapido, setSalvandoRapido] = React.useState(false);
   const [modoApresentacao, setModoApresentacao] = React.useState(false);
-  const [regimeDre, setRegimeDre] = React.useState<RegimeDre>("competencia");
+  const [configuracoes, setConfiguracoes] = React.useState<Record<string, ConfiguracaoFinanceira>>({});
+  const config = React.useMemo(() => configuracoes[empresaId] ?? lerConfiguracaoFinanceira(
+    empresas.find((e) => e.id === empresaId)?.configuracao_financeira
+  ), [configuracoes, empresaId, empresas]);
+  const [regimeSelecionado, setRegimeDre] = React.useState<RegimeDre | null>(null);
+  const regimeDre = regimeSelecionado ?? config.regime;
 
   const [lancamentos, setLancamentos] =
     React.useState<LancamentoComRelacoes[]>(lancamentosIniciais);
@@ -233,12 +255,14 @@ export function FinanceiroClient({
   );
 
   const mesesDisponiveis = React.useMemo(() => {
-    const set = new Set<string>(MESES_PADRAO);
+    const set = new Set<string>([dataHoje().slice(0, 7), competencia]);
+    for (const mes of empresas.find((e) => e.id === empresaId)?.competencias_financeiras ?? []) set.add(mes);
+    for (const mes of mesesAbertos[empresaId] ?? []) set.add(mes);
     for (const l of lancamentosEmpresa) {
       set.add(l.competencia);
     }
     return Array.from(set).sort();
-  }, [lancamentosEmpresa]);
+  }, [lancamentosEmpresa, competencia, empresas, empresaId, mesesAbertos]);
 
   const dre = React.useMemo(
     () =>
@@ -247,8 +271,9 @@ export function FinanceiroClient({
         categorias,
         meses: mesesDisponiveis,
         regime: regimeDre,
+        configuracao: config,
       }),
-    [lancamentosEmpresa, categorias, mesesDisponiveis, regimeDre]
+    [lancamentosEmpresa, categorias, mesesDisponiveis, regimeDre, config]
   );
 
   const resumoMes = React.useMemo(
@@ -304,13 +329,54 @@ export function FinanceiroClient({
     valor: string;
   }>(() => ({
     tipo: "despesa",
-    data_lancamento: "2026-12-16",
+    data_lancamento: dataHoje(),
     descricao: "",
     favorecido: "",
     categoria_id: categorias.find((c) => c.tipo === "despesa")?.id ?? "",
     forma_pagamento: "pix",
     valor: "",
   }));
+
+  function selecionarCompetencia(mes: string) {
+    setCompetencia(mes);
+    setRapido((anterior) => ({ ...anterior, data_lancamento: mes === dataHoje().slice(0, 7) ? dataHoje() : `${mes}-01` }));
+  }
+
+  async function abrirNovoMes(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!empresaId || !novoMes || abrindoMes) return;
+    setAbrindoMes(true);
+    try {
+      const resposta = await abrirCompetenciaFinanceiraAction(empresaId, novoMes);
+      if (!resposta.ok) { toast.error(resposta.message); return; }
+      setMesesAbertos((prev) => ({ ...prev, [empresaId]: [...(prev[empresaId] ?? []), novoMes] }));
+      selecionarCompetencia(novoMes);
+      setAba("planilha");
+      setNovoMesAberto(false);
+      toast.success("Mês disponível na planilha.");
+    } catch { toast.error("Não foi possível abrir o mês."); }
+    finally { setAbrindoMes(false); }
+  }
+
+  async function exportarExcel() {
+    if (exportandoExcel) return;
+    setExportandoExcel(true);
+    try {
+      const arquivo = await gerarExcelFinanceiro({ empresa: empresaAtual?.nome ?? "Labor Consultoria",
+        competencia, dre: dre.linhas, lancamentos: lancamentosEmpresa.filter((l) => l.competencia === competencia) });
+      const bytes = Uint8Array.from(atob(arquivo), (c) => c.charCodeAt(0));
+      const blob = new Blob([bytes],
+        { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `financeiro-${(empresaAtual?.nome ?? "labor").replace(/[^\p{L}\p{N}]+/gu, "-")}-${competencia}.xlsx`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success("Excel formatado exportado.");
+    } catch { toast.error("Não foi possível gerar o Excel."); }
+    finally { setExportandoExcel(false); }
+  }
 
   const totaisPlanilha = React.useMemo(() => {
     let entradas = 0;
@@ -323,13 +389,14 @@ export function FinanceiroClient({
   }, [linhasPlanilha]);
 
   async function salvarRapido() {
-    if (!empresaId) return;
+    if (!empresaId || salvandoRapido) return;
     if (!rapido.descricao.trim() || !rapido.valor.trim()) {
       toast.error("Preencha a descrição e o valor para lançar.");
       return;
     }
     const comp = rapido.data_lancamento.slice(0, 7) || competencia;
     const conta = contasEmpresa[0] ?? null;
+    setSalvandoRapido(true);
     const res = await criarLancamentoAction({
       empresa_id: empresaId,
       categoria_id: rapido.categoria_id,
@@ -342,12 +409,13 @@ export function FinanceiroClient({
       valor: rapido.valor,
       forma_pagamento: rapido.forma_pagamento,
       status: "pago",
-    });
+    }).catch(() => ({ ok: false, message: "Não foi possível salvar o lançamento.", id: undefined }));
+    setSalvandoRapido(false);
     if (!res.ok) {
       toast.error(res.message);
       return;
     }
-    if (isDevPreview) {
+    {
       const cat = categorias.find((c) => c.id === rapido.categoria_id);
       const agora = new Date().toISOString();
       const criado: LancamentoComRelacoes = {
@@ -373,8 +441,8 @@ export function FinanceiroClient({
         arquivado_em: null,
       };
       setLancamentos((prev) => [criado, ...prev]);
-      setCompetencia(comp);
     }
+    setCompetencia(comp);
     toast.success("Linha lançada na planilha.");
     setRapido((prev) => ({ ...prev, descricao: "", favorecido: "", valor: "" }));
   }
@@ -425,7 +493,7 @@ export function FinanceiroClient({
       return;
     }
 
-    if (isDevPreview) {
+    {
       const cat = categorias.find((c) => c.id === novoLanc.categoria_id);
       const conta = contasEmpresa.find(
         (c) => c.id === novoLanc.conta_bancaria_id
@@ -454,8 +522,8 @@ export function FinanceiroClient({
         arquivado_em: null,
       };
       setLancamentos((prev) => [criado, ...prev]);
-      setCompetencia(comp);
     }
+    setCompetencia(comp);
 
     toast.success("Salvo automaticamente na planilha e na DRE.");
     setModalNovoAberto(false);
@@ -586,13 +654,13 @@ export function FinanceiroClient({
       return;
     }
 
-    if (isDevPreview) {
+    {
       const cat = categorias.find((c) => c.id === categoriaImportacaoId);
       const contaNome = contasEmpresa[0]?.nome ?? null;
       const agora = new Date().toISOString();
-      const novos: LancamentoComRelacoes[] = payload.map((p) => ({
+      const novos: LancamentoComRelacoes[] = payload.map((p, index) => ({
         ...p,
-        id: `imp-${crypto.randomUUID()}`,
+        id: res.ids?.[index] ?? `imp-${crypto.randomUUID()}`,
         status: "pago",
         parcela: null,
         observacao: p.observacao || null,
@@ -636,7 +704,7 @@ export function FinanceiroClient({
       return;
     }
 
-    if (isDevPreview) {
+    {
       const agora = new Date().toISOString();
       setContas((prev) => [
         ...prev,
@@ -685,7 +753,7 @@ export function FinanceiroClient({
       return;
     }
 
-    if (isDevPreview) {
+    {
       const agora = new Date().toISOString();
       setNotinhas((prev) => [
         {
@@ -748,26 +816,25 @@ export function FinanceiroClient({
 
   // Dados para o Gráfico Interativo SVG (mês a mês)
   const serieGrafico = React.useMemo(() => {
-    const linhaRob = dre.linhas.find((l) => l.codigo === "01");
     const linhaLl = dre.linhas.find((l) => l.codigo === "15");
     return mesesDisponiveis.map((m) => {
-      const rec = linhaRob?.valoresPorMes[m] ?? 0;
+      const movimentos = lancamentosEmpresa.filter(
+        (l) =>
+          (regimeDre === "caixa" ? l.data_lancamento.slice(0, 7) : l.competencia) === m &&
+          (regimeDre !== "caixa" || l.status === "pago")
+      );
+      const rec = movimentos.filter((l) => l.tipo === "receita").reduce((s, l) => s + l.valor_centavos, 0);
+      const saidas = movimentos.filter((l) => l.tipo === "despesa").reduce((s, l) => s + l.valor_centavos, 0);
       const res = linhaLl?.valoresPorMes[m] ?? 0;
-      const saídas = Math.max(0, rec - res);
       return {
         mes: m,
         rotulo: formatarCompetenciaCurta(m),
         receitas: rec,
-        despesas: saídas,
+        despesas: saidas,
         resultado: res,
       };
     });
-  }, [dre, mesesDisponiveis]);
-
-  const maxGrafico = Math.max(
-    1,
-    ...serieGrafico.flatMap((s) => [s.receitas, s.despesas])
-  );
+  }, [dre, mesesDisponiveis, lancamentosEmpresa, regimeDre]);
 
   return (
     <div className="space-y-8 pt-2 pb-12">
@@ -792,7 +859,12 @@ export function FinanceiroClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <Select value={empresaId} onValueChange={setEmpresaId}>
+          <Select value={empresaId} onValueChange={(id) => {
+            setEmpresaId(id);
+            setRegimeDre(null);
+            selecionarCompetencia(dataHoje().slice(0, 7));
+            if (aba === "notinhas") setAba("planilha");
+          }}>
             <SelectTrigger className="w-[230px] bg-card shadow-soft">
               <Building2 className="mr-1.5 h-4 w-4 text-primary" />
               <SelectValue placeholder="Selecione a empresa" />
@@ -806,7 +878,16 @@ export function FinanceiroClient({
             </SelectContent>
           </Select>
 
-          <Select value={competencia} onValueChange={setCompetencia}>
+          {podeEditar && empresaId && !modoApresentacao && (
+            <ConfiguracaoFinanceiraDialog key={empresaId} empresaId={empresaId} configuracao={config}
+              onSalvar={(nova) => {
+                setConfiguracoes((anterior) => ({ ...anterior, [empresaId]: nova }));
+                setRegimeDre(null);
+                if (!nova.mostrarNotinhas && aba === "notinhas") setAba("planilha");
+              }} />
+          )}
+
+          <Select value={competencia} onValueChange={selecionarCompetencia}>
             <SelectTrigger className="w-[150px] bg-card shadow-soft">
               <SelectValue />
             </SelectTrigger>
@@ -818,6 +899,23 @@ export function FinanceiroClient({
               ))}
             </SelectContent>
           </Select>
+
+          {podeEditar && empresaId && !modoApresentacao && (
+            <Dialog open={novoMesAberto} onOpenChange={(open) => { setNovoMesAberto(open); if (open) setNovoMes(competencia); }}>
+              <Button variant="outline" onClick={() => setNovoMesAberto(true)}><Plus className="h-4 w-4" /> Novo mês</Button>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Criar planilha de mês</DialogTitle>
+                  <DialogDescription>Abra um período vazio para esta empresa. Os lançamentos anteriores serão preservados.</DialogDescription>
+                </DialogHeader>
+                <form onSubmit={abrirNovoMes} className="space-y-4">
+                  <Label htmlFor="novo-mes">Mês de competência</Label>
+                  <Input id="novo-mes" type="month" value={novoMes} onChange={(e) => setNovoMes(e.target.value)} required />
+                  <Button type="submit" disabled={abrindoMes}>{abrindoMes ? "Abrindo..." : "Abrir planilha"}</Button>
+                </form>
+              </DialogContent>
+            </Dialog>
+          )}
 
           <Button
             variant={modoApresentacao ? "default" : "outline"}
@@ -836,6 +934,8 @@ export function FinanceiroClient({
               </>
             )}
           </Button>
+          <DashboardPdf empresa={empresaAtual?.nome ?? "Labor Consultoria"} mes={competencia}
+            lancamentos={lancamentosEmpresa.filter((l) => l.competencia === competencia)} dre={dre.linhas} serie={serieGrafico} />
         </div>
       </div>
 
@@ -900,7 +1000,16 @@ export function FinanceiroClient({
       </div>
 
       {/* Abas Principais substituindo as abas do Excel da Labor */}
-      <Tabs defaultValue="planilha" className="w-full space-y-6">
+      {config.mostrarHonorarios && (() => {
+        const contratosMes = contratos.filter((c) => c.empresa_id === empresaId && c.status === "ativo" &&
+          c.arquivado_em === null && c.data_inicio.slice(0, 7) <= competencia && c.data_fim.slice(0, 7) >= competencia);
+        return <div className="rounded-2xl border border-border bg-card p-4">
+          <p className="text-sm font-semibold">Honorários da Labor no mês</p>
+          <p className="mt-1 font-display text-2xl font-bold">{formatarMoeda(contratosMes.reduce((s, c) => s + c.valor_centavos, 0))}</p>
+          <p className="text-xs text-muted-foreground">Valor dos contratos ativos no período. Confira os pagamentos nos lançamentos.</p>
+        </div>;
+      })()}
+      <Tabs value={aba} onValueChange={setAba} className="w-full space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <TabsList className="flex-wrap">
             <TabsTrigger value="planilha">
@@ -912,10 +1021,10 @@ export function FinanceiroClient({
               Entradas x Saídas & Contas
             </TabsTrigger>
             <TabsTrigger value="dre">DRE Completa (15 linhas)</TabsTrigger>
-            <TabsTrigger value="notinhas">
+            {config.mostrarNotinhas && <TabsTrigger value="notinhas">
               <Receipt className="h-4 w-4" />
               Notinhas (A Prazo)
-            </TabsTrigger>
+            </TabsTrigger>}
             <TabsTrigger value="graficos">Evolução & Gráficos</TabsTrigger>
           </TabsList>
 
@@ -977,15 +1086,21 @@ export function FinanceiroClient({
               />
             </div>
 
+            <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" disabled={exportandoExcel} onClick={() => void exportarExcel()}>
+              <Download className="h-3.5 w-3.5" />
+              {exportandoExcel ? "Gerando Excel..." : "Baixar Excel formatado"}
+            </Button>
             <Button variant="ghost" size="sm" onClick={exportarPlanilhaCsv}>
               <Download className="h-3.5 w-3.5" />
-              Baixar CSV / Excel
+              Baixar CSV
             </Button>
+            </div>
           </div>
 
           <div className="overflow-hidden rounded-3xl border border-border/80 bg-card shadow-island">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1180px] border-collapse text-left text-[14px]">
+              <table className="w-full min-w-[1450px] border-collapse text-left text-[14px]">
                 <thead>
                   <tr className="border-b border-border bg-muted/50 text-[11px] font-bold uppercase tracking-[0.09em] text-muted-foreground">
                     <th className="px-4 py-3.5">Data</th>
@@ -1115,10 +1230,11 @@ export function FinanceiroClient({
                         <Button
                           size="sm"
                           className="h-8 px-3"
+                          disabled={salvandoRapido}
                           onClick={() => void salvarRapido()}
                         >
                           <Plus className="h-3.5 w-3.5" />
-                          Lançar
+                          {salvandoRapido ? "Salvando..." : "Lançar"}
                         </Button>
                       </td>
                     </tr>
@@ -1876,94 +1992,11 @@ export function FinanceiroClient({
 
         {/* ABA 5: GRÁFICO INTERATIVO DE EVOLUÇÃO */}
         <TabsContent value="graficos">
-          <Card>
-            <CardHeader>
-              <CardTitle>
-                Evolução de Receitas, Saídas e Resultado Líquido
-              </CardTitle>
-              <CardDescription>
-                Clique em qualquer mês no gráfico para filtrar a planilha daquele
-                período.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              <div className="grid gap-6 sm:grid-cols-3">
-                {serieGrafico.map((s) => {
-                  const pctRec = Math.round((s.receitas / maxGrafico) * 100);
-                  const pctDesp = Math.round((s.despesas / maxGrafico) * 100);
-                  const selecionado = s.mes === competencia;
+          <div className="space-y-6">
+          <GraficosFinanceiros serie={serieGrafico} competencia={competencia} lancamentos={lancamentosEmpresa}
+            onMes={selecionarCompetencia} />
 
-                  return (
-                    <button
-                      key={s.mes}
-                      type="button"
-                      onClick={() => setCompetencia(s.mes)}
-                      className={cn(
-                        "group rounded-3xl border p-5 text-left transition-all",
-                        selecionado
-                          ? "border-primary bg-surface-sage/70 shadow-soft"
-                          : "border-border/80 bg-card hover:border-primary/50"
-                      )}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-display text-lg font-extrabold">
-                          {s.rotulo}
-                        </span>
-                        {selecionado && (
-                          <Badge variant="success">Mês em foco</Badge>
-                        )}
-                      </div>
-
-                      {/* Barras verticais animadas */}
-                      <div className="mt-5 flex h-40 items-end gap-4 border-b border-border pb-2">
-                        <div className="flex flex-1 flex-col items-center gap-1.5">
-                          <motion.div
-                            initial={{ height: 0 }}
-                            animate={{ height: `${Math.max(8, pctRec)}%` }}
-                            transition={{ duration: 0.45 }}
-                            className="w-full rounded-t-xl bg-primary"
-                          />
-                          <span className="text-[10px] font-bold uppercase text-muted-foreground">
-                            Receitas
-                          </span>
-                        </div>
-                        <div className="flex flex-1 flex-col items-center gap-1.5">
-                          <motion.div
-                            initial={{ height: 0 }}
-                            animate={{ height: `${Math.max(8, pctDesp)}%` }}
-                            transition={{ duration: 0.45, delay: 0.06 }}
-                            className="w-full rounded-t-xl bg-gold"
-                          />
-                          <span className="text-[10px] font-bold uppercase text-muted-foreground">
-                            Saídas
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="mt-3 space-y-1 text-xs tabular-nums">
-                        <div className="flex justify-between">
-                          <span className="text-muted-foreground">Receita:</span>
-                          <span className="font-semibold">
-                            {formatarMoeda(s.receitas)}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-muted-foreground">Saídas:</span>
-                          <span className="font-semibold">
-                            {formatarMoeda(s.despesas)}
-                          </span>
-                        </div>
-                        <div className="flex justify-between pt-1 font-bold text-primary">
-                          <span>Resultado DRE:</span>
-                          <span>{formatarMoeda(s.resultado)}</span>
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </CardContent>
-          </Card>
+          </div>
         </TabsContent>
       </Tabs>
 

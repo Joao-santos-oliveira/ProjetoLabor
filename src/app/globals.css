@@ -190,3 +190,29 @@
     break-inside: avoid;
   }
 }
+@media screen {
+  #financeiro-impressao { display: none; }
+}
+@media print {
+  body > *:not(#financeiro-impressao) { display: none !important; }
+  #financeiro-impressao { display: block; color: #173b30; background: white; font: 10pt Arial, sans-serif; print-color-adjust: exact; }
+  #financeiro-impressao header { border-bottom: 3px solid #27845e; padding-bottom: 12px; }
+  #financeiro-impressao h1 { font-size: 24pt; margin: 6px 0; }
+  #financeiro-impressao h2 { font-size: 15pt; margin: 18px 0 8px; }
+  .pdf-indicadores { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 14px; }
+  .pdf-indicadores section { background: #eaf4ee; padding: 10px; }
+  .pdf-indicadores strong, .pdf-indicadores small { display: block; }
+  .pdf-indicadores strong { font-size: 13pt; }
+  .pdf-barra { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+  .pdf-barra div { height: 12px; }
+  .pdf-barra i { height: 9px; display: block; }
+  .pdf-historico { display: grid; grid-template-columns: 70px 1fr; align-items: center; break-inside: avoid; }
+  #financeiro-impressao header svg { color: #174c3c; }
+  .pdf-categoria { margin: 6px 0; break-inside: avoid; }
+  .pdf-categoria b { float: right; }
+  .pdf-categoria div { background: #27845e; height: 5px; clear: both; }
+  #financeiro-impressao table { width: 100%; border-collapse: collapse; }
+  #financeiro-impressao td, #financeiro-impressao th { padding: 5px; border-bottom: 1px solid #d6e2db; text-align: left; }
+  #financeiro-impressao tr { break-inside: avoid; }
+  .pdf-quebra { break-before: page; }
+}

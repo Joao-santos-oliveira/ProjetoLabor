@@ -94,7 +94,7 @@ export function AppShell({ perfil, isDevPreview, children }: AppShellProps) {
             transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
             className={
               pathname.startsWith("/financeiro")
-                ? "mx-auto w-full max-w-[1760px]"
+                ? "mx-auto w-full max-w-[2200px]"
                 : "mx-auto w-full max-w-[1220px]"
             }
           >

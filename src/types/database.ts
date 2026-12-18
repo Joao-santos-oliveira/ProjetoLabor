@@ -73,6 +73,8 @@ export interface TipoConsultoria extends TimestampColumns {
 }
 
 export interface Empresa extends TimestampColumns {
+  competencias_financeiras?: string[] | null;
+  configuracao_financeira?: import("@/lib/configuracao-financeira").ConfiguracaoFinanceira | null;
   id: string;
   nome: string;
   proprietario: string;

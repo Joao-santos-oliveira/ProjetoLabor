@@ -1,5 +1,5 @@
 import { FinanceiroClient } from "@/components/financeiro/financeiro-client";
-import { listarEmpresas } from "@/lib/data/empresas";
+import { listarEmpresas, listarContratos } from "@/lib/data/empresas";
 import {
   listarCategorias,
   listarContasBancarias,
@@ -26,6 +26,7 @@ export default async function FinanceiroPage({
     contas,
     lancamentos,
     notinhas,
+    contratos,
   ] = await Promise.all([
     getCurrentSessionProfile(),
     listarEmpresas(),
@@ -33,6 +34,7 @@ export default async function FinanceiroPage({
     listarContasBancarias(),
     listarLancamentos(),
     listarNotinhas(),
+    listarContratos(),
   ]);
 
   const empresasVisiveis = empresas.filter((e) => e.arquivado_em === null);
@@ -45,6 +47,7 @@ export default async function FinanceiroPage({
       contasIniciais={contas}
       lancamentosIniciais={lancamentos}
       notinhasIniciais={notinhas}
+      contratos={contratos}
       empresaInicialId={params.empresa}
       podeEditar={podeEditar}
       isDevPreview={isDevPreview}

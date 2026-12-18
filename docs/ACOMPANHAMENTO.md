@@ -34,11 +34,10 @@ Sempre que concluirmos uma etapa ou fase, este documento e o [Registro de Decis�
 - `npm.cmd run test` — suíte Vitest cobrindo centavos, CPF/CNPJ, permissões, contratos, DRE de 15 linhas, importação Excel e cálculos CLT de ponto/13º/férias.
 - `npm.cmd run build` — build de produção validado.
 
-### 3. Próximos Passos Armazenados (Aguardando sua avaliação visual do sistema)
-> *Nenhuma alteração de código será iniciada antes do seu retorno após explorar o sistema atual.*
+### 3. Próximos passos
 
-1. **Flexibilidade total na interface para o Sr. Hilton (`DEC-014`):**
-   - Permitir configurar por empresa: `%` opcional de depreciação estimada na DRE (além de lançamentos reais), `%` opcional de taxa automática de cartão, ativar/ocultar aba *Notinhas* por cliente, escolha do regime padrão (*Competência* ou *Caixa*) e painel opcional de *Honorários da Labor no Mês*.
-2. **Implantação Pessoal na Nuvem — Opção A (`DEC-013`):**
+Em 18/12/2026 foram implementados ajustes financeiros por empresa, gráficos de barras, linhas, pizza e ranking, abertura de meses e exportação Excel formatada. As migrações `202612180001_configuracao_financeira.sql` e `202612180002_competencias_financeiras.sql` precisam ser aplicadas ao banco para persistir ajustes e meses em produção. As estimativas são opcionais e começam em zero. A implantação na nuvem permanece pendente.
+1. **Flexibilidade por empresa (`DEC-014`) — implementada no código.** Validar as estimativas e o painel de honorários com o responsável.
+2. **Implantação Pessoal na Nuvem — Opção A (`DEC-013`) — pendente:**
    - Gerar o script único consolidado `supabase/instalacao_completa.sql` para rodar de uma só vez no Supabase gratuito.
    - Configurar acesso individual exclusivo do Sr. Hilton (`admin` + 2FA) e publicar no link privado da Vercel para uso no computador e no celular.

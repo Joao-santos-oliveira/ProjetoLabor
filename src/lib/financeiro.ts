@@ -1,4 +1,5 @@
 import { parseMoedaInput } from "@/lib/money";
+import type { ConfiguracaoFinanceira } from "@/lib/configuracao-financeira";
 import type {
   Categoria,
   ContaBancaria,
@@ -133,8 +134,9 @@ export function calcularDre(params: {
   categorias: Categoria[];
   meses: string[];
   regime?: RegimeDre;
+  configuracao?: ConfiguracaoFinanceira;
 }): DreCalculada {
-  const { lancamentos, categorias, meses, regime = "competencia" } = params;
+  const { lancamentos, categorias, meses, regime = "competencia", configuracao } = params;
   const mesesSet = new Set(meses);
   const catMap = new Map<string, Categoria>();
   for (const c of categorias) {
@@ -157,6 +159,8 @@ export function calcularDre(params: {
   const robPorForma = new Map<FormaPagamento, Record<string, number>>();
   // Detalhamento por categoria dentro de cada grupo
   const detalhePorGrupo = new Map<GrupoDre, Map<string, DreDetalheItem>>();
+  const cartaoLancado = new Set<string>();
+  const vendasCartao = criarMapaMesesZerado(meses);
 
   for (const l of lancamentos) {
     if (l.arquivado_em !== null) continue;
@@ -165,6 +169,13 @@ export function calcularDre(params: {
     const mesRef =
       regime === "caixa" ? l.data_lancamento.slice(0, 7) : l.competencia;
     if (!mesesSet.has(mesRef)) continue;
+
+    if (l.tipo === "receita" && ["cartao_credito", "cartao_debito"].includes(l.forma_pagamento)) {
+      vendasCartao[mesRef] += l.valor_centavos;
+    }
+    if (l.tipo === "despesa" && /taxa.*(cart[aã]o|maquininha)/i.test(catMap.get(l.categoria_id)?.nome ?? "")) {
+      cartaoLancado.add(mesRef);
+    }
 
     const cat = catMap.get(l.categoria_id);
     const grupo: GrupoDre =
@@ -207,6 +218,25 @@ export function calcularDre(params: {
   const calcMargem = (valor: number): number | null =>
     robAcum > 0 ? Number(((valor / robAcum) * 100).toFixed(1)) : null;
 
+  function adicionarEstimativa(grupo: GrupoDre, chave: string, rotulo: string, mes: string, valor: number) {
+    if (valor <= 0) return;
+    gruposPorMes[grupo][mes] += valor;
+    const mapa = detalhePorGrupo.get(grupo) ?? new Map<string, DreDetalheItem>();
+    const item = mapa.get(chave) ?? { chave, rotulo, valoresPorMes: criarMapaMesesZerado(meses), acumuladoCentavos: 0 };
+    item.valoresPorMes[mes] += valor;
+    item.acumuladoCentavos += valor;
+    mapa.set(chave, item);
+    detalhePorGrupo.set(grupo, mapa);
+  }
+
+  // As estimativas aparecem apenas nos meses sem lançamento real correspondente.
+  for (const mes of meses) {
+    if (!cartaoLancado.has(mes)) {
+      adicionarEstimativa("deducao_receita", "estimativa-cartao", "Taxa de cartão estimada", mes,
+        Math.round(vendasCartao[mes] * (configuracao?.cartaoPercentual ?? 0) / 100));
+    }
+  }
+
   // Subtotais mês a mês
   const rolMes = criarMapaMesesZerado(meses);
   const mcMes = criarMapaMesesZerado(meses);
@@ -222,6 +252,10 @@ export function calcularDre(params: {
       gruposPorMes.deducao_receita[m];
     mcMes[m] = rolMes[m] - gruposPorMes.custo_operacional[m];
     ebitdaMes[m] = mcMes[m] - gruposPorMes.despesa_operacional[m];
+    if (gruposPorMes.depreciacao[m] === 0) {
+      adicionarEstimativa("depreciacao", "estimativa-depreciacao", "Depreciação estimada", m,
+        Math.round(Math.max(0, ebitdaMes[m]) * (configuracao?.depreciacaoPercentual ?? 0) / 100));
+    }
     ebitMes[m] = ebitdaMes[m] - gruposPorMes.depreciacao[m];
     lairMes[m] =
       ebitMes[m] +

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { parseMoedaInput } from "@/lib/money";
+import { configuracaoFinanceiraSchema, type ConfiguracaoFinanceira } from "@/lib/configuracao-financeira";
 import { podeEditarDados } from "@/lib/permissions";
 import { createClient, getCurrentSessionProfile } from "@/lib/supabase/server";
 import {
@@ -14,6 +15,44 @@ import {
 } from "@/lib/validators/financeiro";
 import type { ActionResponse } from "@/app/(app)/empresas/actions";
 import type { FormaPagamento, TipoLancamento } from "@/types/database";
+
+export async function abrirCompetenciaFinanceiraAction(empresaId: string, mes: string): Promise<ActionResponse> {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes) || !/^[0-9a-f-]{36}$/i.test(empresaId) && !empresaId.startsWith("emp-")) {
+    return { ok: false, message: "Empresa ou mês inválido." };
+  }
+  const { perfil, isDevPreview } = await getCurrentSessionProfile();
+  if (isDevPreview) return { ok: true, message: "Mês aberto na prévia local." };
+  if (!perfil || !podeEditarDados(perfil.papel)) return { ok: false, message: "Sem permissão para abrir o mês." };
+  const supabase = await createClient();
+  const { data, error: leitura } = await supabase.from("empresas")
+    .select("competencias_financeiras").eq("id", empresaId).single();
+  if (leitura || !data) return { ok: false, message: "Não foi possível consultar os meses da empresa." };
+  const meses = Array.from(new Set([...(data.competencias_financeiras ?? []), mes])).sort();
+  const { error } = await supabase.from("empresas").update({ competencias_financeiras: meses }).eq("id", empresaId);
+  if (error) return { ok: false, message: "Não foi possível abrir o mês. Confira a migração de competências." };
+  revalidatePath("/financeiro");
+  return { ok: true, message: "Mês disponível na planilha." };
+}
+
+export async function salvarConfiguracaoFinanceiraAction(
+  empresaId: string,
+  configuracao: ConfiguracaoFinanceira
+): Promise<ActionResponse> {
+  const parsed = configuracaoFinanceiraSchema.safeParse(configuracao);
+  if (!parsed.success) return { ok: false, message: "Configuração inválida." };
+  const { perfil, isDevPreview } = await getCurrentSessionProfile();
+  if (isDevPreview) return { ok: true, message: "Configuração atualizada na prévia." };
+  if (!perfil || !podeEditarDados(perfil.papel)) {
+    return { ok: false, message: "Seu perfil não pode editar esta configuração." };
+  }
+  const supabase = await createClient();
+  const { error } = await supabase.from("empresas")
+    .update({ configuracao_financeira: parsed.data })
+    .eq("id", empresaId);
+  if (error) return { ok: false, message: "Não foi possível salvar a configuração. Confira se a migração foi aplicada." };
+  revalidatePath("/financeiro");
+  return { ok: true, message: "Configuração salva." };
+}
 
 export async function criarLancamentoAction(
   dados: LancamentoFormInput
@@ -187,7 +226,7 @@ export interface ItemImportacaoLoteInput {
 
 export async function importarLancamentosLoteAction(
   itens: ItemImportacaoLoteInput[]
-): Promise<ActionResponse> {
+): Promise<ActionResponse & { ids?: string[] }> {
   if (!itens.length) {
     return { ok: false, message: "Nenhuma linha válida para importar." };
   }
@@ -220,7 +259,7 @@ export async function importarLancamentosLoteAction(
     observacao: it.observacao || null,
   }));
 
-  const { error } = await supabase.from("lancamentos").insert(payload);
+  const { data, error } = await supabase.from("lancamentos").insert(payload).select("id");
   if (error) {
     return { ok: false, message: "Falha ao gravar o lote importado." };
   }
@@ -229,6 +268,7 @@ export async function importarLancamentosLoteAction(
   revalidatePath("/");
   return {
     ok: true,
+    ids: (data as { id: string }[]).map((item) => item.id),
     message: `${itens.length} lançamento(s) importado(s) com sucesso.`,
   };
 }

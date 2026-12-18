@@ -115,6 +115,19 @@ describe("Motor Financeiro e DRE de 15 linhas", () => {
     expect(dreCaixa.resumoAcumulado.lucroLiquidoCentavos).toBe(510000);
   });
 
+  it("aplica estimativas opcionais na DRE e preserva lançamentos reais", () => {
+    const configuracao = {
+      depreciacaoPercentual: 10, cartaoPercentual: 2,
+      mostrarNotinhas: true, mostrarHonorarios: false, regime: "competencia" as const,
+    };
+    const cartao = { ...lancamentos[0], forma_pagamento: "cartao_credito" as const };
+    const dre = calcularDre({ lancamentos: [cartao, ...lancamentos.slice(1)],
+      categorias: MOCK_CATEGORIAS, meses: ["2026-12"], configuracao });
+    expect(dre.linhas.find((l) => l.codigo === "03")?.acumuladoCentavos).toBe(-20000);
+    expect(dre.resumoAcumulado.ebitdaCentavos).toBe(430000);
+    expect(dre.linhas.find((l) => l.codigo === "09")?.acumuladoCentavos).toBe(-43000);
+  });
+
   it("consolida Entradas x Saídas (Sobras), Saldos Bancários e Notinhas", () => {
     const contas: ContaBancaria[] = [
       {
