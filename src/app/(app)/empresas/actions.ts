@@ -1,0 +1,279 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { parseMoedaInput } from "@/lib/money";
+import { podeEditarDados } from "@/lib/permissions";
+import { createClient, getCurrentSessionProfile } from "@/lib/supabase/server";
+import {
+  contratoSchema,
+  empresaSchema,
+  type ContratoFormInput,
+  type EmpresaFormInput,
+} from "@/lib/validators/empresas";
+
+export interface ActionResponse {
+  ok: boolean;
+  message: string;
+  id?: string;
+}
+
+export async function criarEmpresaAction(
+  dados: EmpresaFormInput
+): Promise<ActionResponse> {
+  const parsed = empresaSchema.safeParse(dados);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Dados inválidos.",
+    };
+  }
+
+  const { perfil, isDevPreview } = await getCurrentSessionProfile();
+  if (isDevPreview) {
+    return {
+      ok: true,
+      id: `emp-local-${Date.now()}`,
+      message: "Empresa adicionada na prévia local.",
+    };
+  }
+
+  if (!perfil || !podeEditarDados(perfil.papel)) {
+    return {
+      ok: false,
+      message: "Seu perfil não tem permissão para cadastrar empresas.",
+    };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("empresas")
+    .insert({
+      nome: parsed.data.nome,
+      proprietario: parsed.data.proprietario,
+      documento: parsed.data.documento,
+      endereco: parsed.data.endereco,
+      tipo_consultoria_id: parsed.data.tipo_consultoria_id || null,
+      status: parsed.data.status,
+    })
+    .select("id")
+    .single<{ id: string }>();
+
+  if (error) {
+    return {
+      ok: false,
+      message: "Não foi possível salvar a empresa no banco de dados.",
+    };
+  }
+
+  revalidatePath("/empresas");
+  revalidatePath("/");
+  return { ok: true, id: data.id, message: "Empresa cadastrada com sucesso." };
+}
+
+export async function atualizarEmpresaAction(
+  id: string,
+  dados: EmpresaFormInput
+): Promise<ActionResponse> {
+  const parsed = empresaSchema.safeParse(dados);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Dados inválidos.",
+    };
+  }
+
+  const { perfil, isDevPreview } = await getCurrentSessionProfile();
+  if (isDevPreview) {
+    return { ok: true, id, message: "Empresa atualizada na prévia local." };
+  }
+
+  if (!perfil || !podeEditarDados(perfil.papel)) {
+    return {
+      ok: false,
+      message: "Seu perfil não tem permissão para editar empresas.",
+    };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("empresas")
+    .update({
+      nome: parsed.data.nome,
+      proprietario: parsed.data.proprietario,
+      documento: parsed.data.documento,
+      endereco: parsed.data.endereco,
+      tipo_consultoria_id: parsed.data.tipo_consultoria_id || null,
+      status: parsed.data.status,
+    })
+    .eq("id", id);
+
+  if (error) {
+    return { ok: false, message: "Não foi possível atualizar a empresa." };
+  }
+
+  revalidatePath("/empresas");
+  revalidatePath(`/empresas/${id}`);
+  revalidatePath("/");
+  return { ok: true, id, message: "Empresa atualizada com sucesso." };
+}
+
+export async function arquivarEmpresaAction(
+  id: string,
+  arquivar: boolean
+): Promise<ActionResponse> {
+  const { perfil, isDevPreview } = await getCurrentSessionProfile();
+  if (isDevPreview) {
+    return {
+      ok: true,
+      id,
+      message: arquivar
+        ? "Empresa arquivada na prévia local."
+        : "Empresa restaurada na prévia local.",
+    };
+  }
+
+  if (!perfil || !podeEditarDados(perfil.papel)) {
+    return {
+      ok: false,
+      message: "Seu perfil não tem permissão para arquivar empresas.",
+    };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("empresas")
+    .update({
+      arquivado_em: arquivar ? new Date().toISOString() : null,
+    })
+    .eq("id", id);
+
+  if (error) {
+    return {
+      ok: false,
+      message: arquivar
+        ? "Não foi possível arquivar a empresa."
+        : "Não foi possível restaurar a empresa.",
+    };
+  }
+
+  revalidatePath("/empresas");
+  revalidatePath(`/empresas/${id}`);
+  revalidatePath("/");
+  return {
+    ok: true,
+    id,
+    message: arquivar ? "Empresa arquivada." : "Empresa restaurada.",
+  };
+}
+
+export async function criarContratoAction(
+  dados: ContratoFormInput
+): Promise<ActionResponse> {
+  const parsed = contratoSchema.safeParse(dados);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Dados do contrato inválidos.",
+    };
+  }
+
+  const valorCentavos = parseMoedaInput(parsed.data.valor);
+  if (valorCentavos === null || valorCentavos < 0) {
+    return { ok: false, message: "Valor do contrato inválido." };
+  }
+
+  const { perfil, isDevPreview } = await getCurrentSessionProfile();
+  if (isDevPreview) {
+    return {
+      ok: true,
+      id: `ctr-local-${Date.now()}`,
+      message: "Contrato registrado na prévia local.",
+    };
+  }
+
+  if (!perfil || !podeEditarDados(perfil.papel)) {
+    return {
+      ok: false,
+      message: "Seu perfil não tem permissão para cadastrar contratos.",
+    };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("contratos")
+    .insert({
+      empresa_id: parsed.data.empresa_id,
+      tipo_consultoria_id: parsed.data.tipo_consultoria_id || null,
+      data_inicio: parsed.data.data_inicio,
+      data_fim: parsed.data.data_fim,
+      valor_centavos: valorCentavos,
+      status: parsed.data.status,
+      observacao: parsed.data.observacao || null,
+    })
+    .select("id")
+    .single<{ id: string }>();
+
+  if (error) {
+    return {
+      ok: false,
+      message: "Não foi possível salvar o contrato no banco de dados.",
+    };
+  }
+
+  revalidatePath("/contratos");
+  revalidatePath(`/empresas/${parsed.data.empresa_id}`);
+  revalidatePath("/empresas");
+  revalidatePath("/");
+  return { ok: true, id: data.id, message: "Contrato registrado com sucesso." };
+}
+
+export async function arquivarContratoAction(
+  id: string,
+  empresaId: string,
+  arquivar: boolean
+): Promise<ActionResponse> {
+  const { perfil, isDevPreview } = await getCurrentSessionProfile();
+  if (isDevPreview) {
+    return {
+      ok: true,
+      id,
+      message: arquivar
+        ? "Contrato arquivado na prévia local."
+        : "Contrato restaurado na prévia local.",
+    };
+  }
+
+  if (!perfil || !podeEditarDados(perfil.papel)) {
+    return {
+      ok: false,
+      message: "Seu perfil não tem permissão para arquivar contratos.",
+    };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("contratos")
+    .update({
+      arquivado_em: arquivar ? new Date().toISOString() : null,
+    })
+    .eq("id", id);
+
+  if (error) {
+    return {
+      ok: false,
+      message: arquivar
+        ? "Não foi possível arquivar o contrato."
+        : "Não foi possível restaurar o contrato.",
+    };
+  }
+
+  revalidatePath("/contratos");
+  revalidatePath(`/empresas/${empresaId}`);
+  revalidatePath("/");
+  return {
+    ok: true,
+    id,
+    message: arquivar ? "Contrato arquivado." : "Contrato restaurado.",
+  };
+}
+

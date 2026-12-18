@@ -1,0 +1,29 @@
+# Dependências
+node_modules/
+/.pnp
+.pnp.*
+.yarn/*
+
+# Build Next.js
+/.next/
+/out/
+/build/
+next-env.d.ts
+*.tsbuildinfo
+
+# Variáveis de ambiente locais
+.env
+.env*.local
+
+# Testes e cobertura
+/coverage/
+
+# Vercel
+.vercel/
+
+# Sistema
+.DS_Store
+Thumbs.db
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*

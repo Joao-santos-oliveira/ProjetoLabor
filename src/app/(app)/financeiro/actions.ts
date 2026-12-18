@@ -1,0 +1,332 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { parseMoedaInput } from "@/lib/money";
+import { podeEditarDados } from "@/lib/permissions";
+import { createClient, getCurrentSessionProfile } from "@/lib/supabase/server";
+import {
+  contaBancariaSchema,
+  lancamentoSchema,
+  notinhaSchema,
+  type ContaBancariaFormInput,
+  type LancamentoFormInput,
+  type NotinhaFormInput,
+} from "@/lib/validators/financeiro";
+import type { ActionResponse } from "@/app/(app)/empresas/actions";
+import type { FormaPagamento, TipoLancamento } from "@/types/database";
+
+export async function criarLancamentoAction(
+  dados: LancamentoFormInput
+): Promise<ActionResponse> {
+  const parsed = lancamentoSchema.safeParse(dados);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Dados do lançamento inválidos.",
+    };
+  }
+
+  const valorCentavos = parseMoedaInput(parsed.data.valor);
+  if (valorCentavos === null || valorCentavos <= 0) {
+    return { ok: false, message: "Valor do lançamento inválido." };
+  }
+
+  const { perfil, isDevPreview } = await getCurrentSessionProfile();
+  if (isDevPreview) {
+    return {
+      ok: true,
+      id: `lanc-local-${Date.now()}`,
+      message: "Lançamento salvo na prévia local.",
+    };
+  }
+
+  if (!perfil || !podeEditarDados(perfil.papel)) {
+    return {
+      ok: false,
+      message: "Seu perfil não tem permissão para registrar lançamentos.",
+    };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("lancamentos")
+    .insert({
+      empresa_id: parsed.data.empresa_id,
+      categoria_id: parsed.data.categoria_id,
+      conta_bancaria_id: parsed.data.conta_bancaria_id || null,
+      tipo: parsed.data.tipo,
+      data_lancamento: parsed.data.data_lancamento,
+      competencia: parsed.data.competencia,
+      descricao: parsed.data.descricao,
+      favorecido: parsed.data.favorecido ?? "",
+      valor_centavos: valorCentavos,
+      forma_pagamento: parsed.data.forma_pagamento,
+      status: parsed.data.status,
+      parcela: parsed.data.parcela || null,
+      observacao: parsed.data.observacao || null,
+    })
+    .select("id")
+    .single<{ id: string }>();
+
+  if (error) {
+    return { ok: false, message: "Não foi possível salvar o lançamento." };
+  }
+
+  revalidatePath("/financeiro");
+  revalidatePath(`/empresas/${parsed.data.empresa_id}`);
+  revalidatePath("/");
+  return { ok: true, id: data.id, message: "Lançamento salvo." };
+}
+
+export async function atualizarLancamentoInlineAction(
+  id: string,
+  dados: LancamentoFormInput
+): Promise<ActionResponse> {
+  const parsed = lancamentoSchema.safeParse(dados);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Dados inválidos.",
+    };
+  }
+
+  const valorCentavos = parseMoedaInput(parsed.data.valor);
+  if (valorCentavos === null || valorCentavos <= 0) {
+    return { ok: false, message: "Valor inválido." };
+  }
+
+  const { perfil, isDevPreview } = await getCurrentSessionProfile();
+  if (isDevPreview) {
+    return { ok: true, id, message: "Linha atualizada na prévia local." };
+  }
+
+  if (!perfil || !podeEditarDados(perfil.papel)) {
+    return { ok: false, message: "Sem permissão para editar lançamentos." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("lancamentos")
+    .update({
+      categoria_id: parsed.data.categoria_id,
+      conta_bancaria_id: parsed.data.conta_bancaria_id || null,
+      tipo: parsed.data.tipo,
+      data_lancamento: parsed.data.data_lancamento,
+      competencia: parsed.data.competencia,
+      descricao: parsed.data.descricao,
+      favorecido: parsed.data.favorecido ?? "",
+      valor_centavos: valorCentavos,
+      forma_pagamento: parsed.data.forma_pagamento,
+      status: parsed.data.status,
+      parcela: parsed.data.parcela || null,
+      observacao: parsed.data.observacao || null,
+    })
+    .eq("id", id);
+
+  if (error) {
+    return { ok: false, message: "Não foi possível atualizar o lançamento." };
+  }
+
+  revalidatePath("/financeiro");
+  revalidatePath(`/empresas/${parsed.data.empresa_id}`);
+  revalidatePath("/");
+  return { ok: true, id, message: "Lançamento atualizado." };
+}
+
+export async function arquivarLancamentoAction(
+  id: string,
+  empresaId: string,
+  arquivar: boolean
+): Promise<ActionResponse> {
+  const { perfil, isDevPreview } = await getCurrentSessionProfile();
+  if (isDevPreview) {
+    return {
+      ok: true,
+      id,
+      message: arquivar ? "Lançamento arquivado." : "Lançamento restaurado.",
+    };
+  }
+
+  if (!perfil || !podeEditarDados(perfil.papel)) {
+    return { ok: false, message: "Sem permissão para arquivar lançamentos." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("lancamentos")
+    .update({ arquivado_em: arquivar ? new Date().toISOString() : null })
+    .eq("id", id);
+
+  if (error) {
+    return { ok: false, message: "Erro ao alterar arquivamento." };
+  }
+
+  revalidatePath("/financeiro");
+  revalidatePath(`/empresas/${empresaId}`);
+  revalidatePath("/");
+  return {
+    ok: true,
+    id,
+    message: arquivar ? "Lançamento arquivado." : "Lançamento restaurado.",
+  };
+}
+
+export interface ItemImportacaoLoteInput {
+  empresa_id: string;
+  categoria_id: string;
+  conta_bancaria_id: string | null;
+  tipo: TipoLancamento;
+  data_lancamento: string;
+  competencia: string;
+  descricao: string;
+  favorecido: string;
+  valor_centavos: number;
+  forma_pagamento: FormaPagamento;
+  observacao: string;
+}
+
+export async function importarLancamentosLoteAction(
+  itens: ItemImportacaoLoteInput[]
+): Promise<ActionResponse> {
+  if (!itens.length) {
+    return { ok: false, message: "Nenhuma linha válida para importar." };
+  }
+
+  const { perfil, isDevPreview } = await getCurrentSessionProfile();
+  if (isDevPreview) {
+    return {
+      ok: true,
+      message: `${itens.length} lançamento(s) importado(s) na prévia local.`,
+    };
+  }
+
+  if (!perfil || !podeEditarDados(perfil.papel)) {
+    return { ok: false, message: "Sem permissão para importar planilhas." };
+  }
+
+  const supabase = await createClient();
+  const payload = itens.map((it) => ({
+    empresa_id: it.empresa_id,
+    categoria_id: it.categoria_id,
+    conta_bancaria_id: it.conta_bancaria_id,
+    tipo: it.tipo,
+    data_lancamento: it.data_lancamento,
+    competencia: it.competencia,
+    descricao: it.descricao,
+    favorecido: it.favorecido,
+    valor_centavos: it.valor_centavos,
+    forma_pagamento: it.forma_pagamento,
+    status: "pago" as const,
+    observacao: it.observacao || null,
+  }));
+
+  const { error } = await supabase.from("lancamentos").insert(payload);
+  if (error) {
+    return { ok: false, message: "Falha ao gravar o lote importado." };
+  }
+
+  revalidatePath("/financeiro");
+  revalidatePath("/");
+  return {
+    ok: true,
+    message: `${itens.length} lançamento(s) importado(s) com sucesso.`,
+  };
+}
+
+export async function criarContaBancariaAction(
+  dados: ContaBancariaFormInput
+): Promise<ActionResponse> {
+  const parsed = contaBancariaSchema.safeParse(dados);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Dados da conta inválidos.",
+    };
+  }
+
+  const saldoCentavos = parsed.data.saldo_inicial
+    ? parseMoedaInput(parsed.data.saldo_inicial) ?? 0
+    : 0;
+
+  const { perfil, isDevPreview } = await getCurrentSessionProfile();
+  if (isDevPreview) {
+    return {
+      ok: true,
+      id: `conta-local-${Date.now()}`,
+      message: "Conta bancária adicionada na prévia local.",
+    };
+  }
+
+  if (!perfil || !podeEditarDados(perfil.papel)) {
+    return { ok: false, message: "Sem permissão para cadastrar contas." };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("contas_bancarias")
+    .insert({
+      empresa_id: parsed.data.empresa_id,
+      nome: parsed.data.nome,
+      banco: parsed.data.banco,
+      numero_conta: parsed.data.numero_conta ?? "",
+      responsavel: parsed.data.responsavel ?? "",
+      saldo_inicial_centavos: saldoCentavos,
+    })
+    .select("id")
+    .single<{ id: string }>();
+
+  if (error) {
+    return { ok: false, message: "Não foi possível salvar a conta bancária." };
+  }
+
+  revalidatePath("/financeiro");
+  return { ok: true, id: data.id, message: "Conta bancária cadastrada." };
+}
+
+export async function criarNotinhaAction(
+  dados: NotinhaFormInput
+): Promise<ActionResponse> {
+  const parsed = notinhaSchema.safeParse(dados);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Dados da notinha inválidos.",
+    };
+  }
+
+  const valorCentavos = parseMoedaInput(parsed.data.valor) ?? 0;
+  const { perfil, isDevPreview } = await getCurrentSessionProfile();
+  if (isDevPreview) {
+    return {
+      ok: true,
+      id: `not-local-${Date.now()}`,
+      message: "Notinha registrada na prévia local.",
+    };
+  }
+
+  if (!perfil || !podeEditarDados(perfil.papel)) {
+    return { ok: false, message: "Sem permissão para registrar notinhas." };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("notinhas")
+    .insert({
+      empresa_id: parsed.data.empresa_id,
+      data_lancamento: parsed.data.data_lancamento,
+      competencia: parsed.data.competencia,
+      cliente_descricao: parsed.data.cliente_descricao,
+      tipo: parsed.data.tipo,
+      valor_centavos: valorCentavos,
+      observacao: parsed.data.observacao || null,
+    })
+    .select("id")
+    .single<{ id: string }>();
+
+  if (error) {
+    return { ok: false, message: "Não foi possível registrar a notinha." };
+  }
+
+  revalidatePath("/financeiro");
+  return { ok: true, id: data.id, message: "Notinha registrada." };
+}
