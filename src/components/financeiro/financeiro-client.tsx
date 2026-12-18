@@ -363,7 +363,9 @@ export function FinanceiroClient({
     setExportandoExcel(true);
     try {
       const arquivo = await gerarExcelFinanceiro({ empresa: empresaAtual?.nome ?? "Labor Consultoria",
-        competencia, dre: dre.linhas, lancamentos: lancamentosEmpresa.filter((l) => l.competencia === competencia) });
+        competencia, dre: dre.linhas, regime: regimeDre,
+        lancamentos: lancamentosEmpresa.filter((l) => l.competencia === competencia ||
+          (regimeDre === "caixa" && l.data_lancamento.slice(0, 7) === competencia && l.status === "pago")) });
       const bytes = Uint8Array.from(atob(arquivo), (c) => c.charCodeAt(0));
       const blob = new Blob([bytes],
         { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
@@ -1993,7 +1995,7 @@ export function FinanceiroClient({
         {/* ABA 5: GRÁFICO INTERATIVO DE EVOLUÇÃO */}
         <TabsContent value="graficos">
           <div className="space-y-6">
-          <GraficosFinanceiros serie={serieGrafico} competencia={competencia} lancamentos={lancamentosEmpresa}
+          <GraficosFinanceiros serie={serieGrafico} competencia={competencia} lancamentos={lancamentosEmpresa} empresa={empresaAtual?.nome ?? "Labor Consultoria"}
             onMes={selecionarCompetencia} />
 
           </div>

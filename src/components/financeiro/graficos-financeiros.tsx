@@ -4,15 +4,19 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { formatarMoeda } from "@/lib/money";
 import { FORMA_PAGAMENTO_LABELS } from "@/lib/financeiro";
+import { baixarGraficoPng } from "@/lib/baixar-grafico";
+import { toast } from "sonner";
 import type { LancamentoComRelacoes } from "@/types/database";
 
 interface SerieMes { mes: string; rotulo: string; receitas: number; despesas: number; resultado: number }
 const CORES = ["#27845e", "#d1a650", "#4d83b4", "#9869b4", "#d47754", "#569c9a", "#82944d"];
 type TipoGrafico = "barras" | "linha" | "pizza" | "ranking";
 
-export function GraficosFinanceiros({ serie, competencia, lancamentos, onMes }: {
-  serie: SerieMes[]; competencia: string; lancamentos: LancamentoComRelacoes[]; onMes: (mes: string) => void;
+export function GraficosFinanceiros({ serie, competencia, lancamentos, onMes, empresa }: {
+  serie: SerieMes[]; competencia: string; lancamentos: LancamentoComRelacoes[]; onMes: (mes: string) => void; empresa: string;
 }) {
+  const svgRef = React.useRef<SVGSVGElement>(null);
+  const [baixando, setBaixando] = React.useState(false);
   const [tipo, setTipo] = React.useState<TipoGrafico>("barras");
   const [grupo, setGrupo] = React.useState<"despesas" | "receitas" | "pagamentos">("despesas");
   const itens = React.useMemo(() => {
@@ -38,6 +42,16 @@ export function GraficosFinanceiros({ serie, competencia, lancamentos, onMes }: 
   const passo = 520 / Math.max(1, serie.length);
   const x = (i: number) => 85 + passo * (i + 0.5);
   const atual = serie.find((s) => s.mes === competencia);
+  async function baixar() {
+    setBaixando(true);
+    try {
+      const titulo = tipo === "barras" || tipo === "linha" ? "Evolução financeira"
+        : grupo === "despesas" ? "Despesas por categoria"
+        : grupo === "receitas" ? "Receitas por categoria" : "Receitas por forma de pagamento";
+      await baixarGraficoPng({ svg: svgRef.current, titulo, periodo: competencia, empresa, tipo, itens, cores: CORES, formatarValor: formatarMoeda });
+    } catch { toast.error("Não foi possível baixar o gráfico."); }
+    finally { setBaixando(false); }
+  }
 
   return <section className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -47,6 +61,9 @@ export function GraficosFinanceiros({ serie, competencia, lancamentos, onMes }: 
         {([ ["barras", "Barras"], ["linha", "Linhas"], ["pizza", "Pizza"], ["ranking", "Ranking"] ] as const).map(([id, nome]) =>
           <Button key={id} size="sm" variant={tipo === id ? "default" : "outline"} aria-pressed={tipo === id} onClick={() => setTipo(id)}>{nome}</Button>)}
       </div>
+      <Button size="sm" variant="outline" onClick={baixar} disabled={baixando || ((tipo === "pizza" || tipo === "ranking") ? total === 0 : serie.length === 0)}>
+        {baixando ? "Preparando PNG..." : "Baixar gráfico PNG"}
+      </Button>
     </div>
     {atual && <div className="grid gap-3 sm:grid-cols-3">
       {([["Receitas", atual.receitas], ["Despesas", atual.despesas], ["Resultado DRE", atual.resultado]] as const).map(([nome, valor]) =>
@@ -62,7 +79,7 @@ export function GraficosFinanceiros({ serie, competencia, lancamentos, onMes }: 
       </select></label>}
     {(tipo === "barras" || tipo === "linha") ? <>
       <div className="mx-auto w-full max-w-[560px] overflow-x-auto">
-        <svg viewBox="0 0 640 215" className="min-w-[360px] w-full" role="img" aria-label="Evolução mensal de receitas, despesas e resultado">
+        <svg ref={svgRef} viewBox="0 0 640 215" className="min-w-[360px] w-full" role="img" aria-label="Evolução mensal de receitas, despesas e resultado">
           {Array.from({ length: Math.round(amplitude / passoEixo) + 1 }, (_, i) => max - i * passoEixo).map((v) => <g key={v}>
             <line x1="85" x2="605" y1={y(v)} y2={y(v)} stroke="currentColor" opacity=".13" />
             <text x="78" y={y(v) + 4} textAnchor="end" fontSize="10" fill="currentColor">
@@ -90,7 +107,7 @@ export function GraficosFinanceiros({ serie, competencia, lancamentos, onMes }: 
       <div className="flex flex-wrap gap-2">{serie.map((s) => <Button key={s.mes} size="sm" variant={s.mes === competencia ? "default" : "outline"} onClick={() => onMes(s.mes)}>{s.rotulo}</Button>)}</div>
     </> : total === 0 ? <p className="py-8 text-sm text-muted-foreground">Sem lançamentos para esta distribuição no mês selecionado.</p> :
       tipo === "pizza" ? <div className="grid items-center gap-6 md:grid-cols-2">
-        <svg viewBox="0 0 220 220" className="mx-auto w-full max-w-56" role="img" aria-label="Distribuição em pizza">
+        <svg ref={svgRef} viewBox="0 0 220 220" className="mx-auto w-full max-w-56" role="img" aria-label="Distribuição em pizza">
           {itens.map((item, i) => {
             const parte = item.valor / total * 100;
             const inicio = itens.slice(0, i).reduce((s, anterior) => s + anterior.valor, 0) / total * 100;
