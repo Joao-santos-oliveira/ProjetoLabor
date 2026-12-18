@@ -16,7 +16,7 @@ export const empresaSchema = z.object({
   documento: z
     .string()
     .trim()
-    .refine((val) => val === "" || validarDocumento(val), {
+    .refine((val) => val === "" || val === DOCUMENTO_A_INFORMAR || validarDocumento(val), {
       message: "Informe um CPF ou CNPJ válido.",
     })
     .transform((val) => val === "" ? DOCUMENTO_A_INFORMAR : limparDocumento(val)),
