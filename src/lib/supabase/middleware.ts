@@ -63,13 +63,16 @@ export async function updateSession(request: NextRequest) {
   }
 
   // Se o usuário já está autenticado e tenta abrir /login, redireciona para o painel
-  if (user && pathname === "/login") {
+  if (
+    user &&
+    pathname === "/login" &&
+    request.nextUrl.searchParams.get("erro") !== "perfil_inativo"
+  ) {
     const homeUrl = request.nextUrl.clone();
     homeUrl.pathname = "/";
     homeUrl.searchParams.delete("redirect");
     homeUrl.searchParams.delete("setup");
     return NextResponse.redirect(homeUrl);
   }
-
   return supabaseResponse;
 }

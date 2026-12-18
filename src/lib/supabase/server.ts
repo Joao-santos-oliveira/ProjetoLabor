@@ -79,11 +79,15 @@ export async function getCurrentSessionProfile(): Promise<SessionProfileResult> 
     };
   }
 
-  const { data: perfil } = await supabase
+  const { data: perfil, error: perfilError } = await supabase
     .from("perfis")
     .select("*")
     .eq("user_id", user.id)
     .maybeSingle<Perfil>();
+
+  if (perfilError) {
+    console.error("ERRO PERFIS:", perfilError);
+  }
 
   return {
     user,
