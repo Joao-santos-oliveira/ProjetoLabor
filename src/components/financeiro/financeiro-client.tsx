@@ -661,7 +661,7 @@ export function FinanceiroClient({
       const novos: LancamentoComRelacoes[] = payload.map((p, index) => ({
         ...p,
         id: res.ids?.[index] ?? `imp-${crypto.randomUUID()}`,
-        status: "pago",
+        status: p.tipo === "receita" && p.forma_pagamento === "notinha" ? "pendente" : "pago",
         parcela: null,
         observacao: p.observacao || null,
         categoria_nome: cat?.nome ?? "Importado",

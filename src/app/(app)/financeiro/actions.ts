@@ -255,7 +255,7 @@ export async function importarLancamentosLoteAction(
     favorecido: it.favorecido,
     valor_centavos: it.valor_centavos,
     forma_pagamento: it.forma_pagamento,
-    status: "pago" as const,
+    status: it.tipo === "receita" && it.forma_pagamento === "notinha" ? "pendente" as const : "pago" as const,
     observacao: it.observacao || null,
   }));
 
