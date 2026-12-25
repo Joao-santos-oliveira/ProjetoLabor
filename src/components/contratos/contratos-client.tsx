@@ -6,6 +6,8 @@ import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   Archive,
+  Paperclip,
+  Download,
   ArrowUpRight,
   Calendar,
   FileSignature,
@@ -19,11 +21,11 @@ import {
   arquivarContratoAction,
   atualizarContratoAction,
   alterarVigenciaContratoAction,
+  anexarContratoAction,
   excluirContratoArquivadoAction,
   criarContratoAction,
 } from "@/app/(app)/empresas/actions";
 import {
-  AnimatedMetricsStrip,
   type MetricItem,
 } from "@/components/home/animated-metrics-strip";
 import { Badge } from "@/components/ui/badge";
@@ -92,6 +94,8 @@ export function ContratosClient({
   const [excluindo, setExcluindo] = React.useState<ContratoComEmpresa | null>(null);
   const [vigenciaContrato, setVigenciaContrato] = React.useState<ContratoComEmpresa | null>(null);
   const [novaDataFim, setNovaDataFim] = React.useState("");
+  const [anexando, setAnexando] = React.useState<string | null>(null);
+  const arquivoInput = React.useRef<HTMLInputElement>(null);
 
   const [datasPadrao] = React.useState(() => {
     const hoje = new Date();
@@ -302,7 +306,14 @@ export function ContratosClient({
       </div>
 
       {/* Métricas abertas */}
-      <AnimatedMetricsStrip items={metricas} />
+      <section aria-label="Indicadores de contratos" className="grid min-w-0 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {metricas.map((item) => <div key={item.label}
+          className="min-w-0 rounded-2xl border border-border bg-card p-5">
+          <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{item.label}</p>
+          <p className="font-display mt-3 break-words text-2xl font-extrabold tabular-nums">{item.valor}</p>
+          <p className="mt-2 text-xs text-muted-foreground">{item.nota}</p>
+        </div>)}
+      </section>
 
       {/* Filtros em pílulas */}
       <div className="flex flex-wrap items-center gap-2">
@@ -404,6 +415,11 @@ export function ContratosClient({
                     </p>
                     {podeEditar && !c.arquivado_em && (
                       <Button variant="outline" size="sm" onClick={() => {
+                        setAnexando(c.id); arquivoInput.current?.click();
+                      }}><Paperclip className="h-4 w-4" /> Anexar PDF</Button>
+                    )}
+                    {podeEditar && !c.arquivado_em && (
+                      <Button variant="outline" size="sm" onClick={() => {
                         setVigenciaContrato(c); setNovaDataFim(c.data_fim);
                       }}><Calendar className="h-4 w-4" /> Alterar vigência</Button>
                     )}
@@ -460,6 +476,10 @@ export function ContratosClient({
                   <div><p className="text-xs text-muted-foreground">A receber em lançamentos vinculados</p>
                     <p className="font-bold">{formatarMoeda(recebimentos.aReceber)}</p></div>
                 </div>
+                {c.arquivo_url && <a href={c.arquivo_url} download={`contrato-${c.id}.pdf`}
+                  className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-primary">
+                  <Download className="h-4 w-4" /> Baixar contrato anexado
+                </a>}
                 {c.obrigacoes && <p className="mt-3 whitespace-pre-wrap text-sm"><strong>Obrigações</strong><br />{c.obrigacoes}</p>}
                 {c.observacao && (
                   <p className="mt-3 text-xs text-muted-foreground">
@@ -472,6 +492,23 @@ export function ContratosClient({
         </div>
       )}
 
+      <input ref={arquivoInput} type="file" accept="application/pdf,.pdf" className="hidden" onChange={async (event) => {
+        const file = event.target.files?.[0]; event.target.value = "";
+        if (!file || !anexando) return;
+        if (!file.name.toLowerCase().endsWith(".pdf") || file.size > 900 * 1024) {
+          toast.error("Selecione um PDF de até 900 KB."); return;
+        }
+        if (contratos.find((c) => c.id === anexando)?.arquivo_url && !window.confirm("Substituir o PDF já anexado?")) return;
+        const id = anexando;
+        const formData = new FormData(); formData.set("arquivo", file);
+        const loading = toast.loading("Enviando contrato...");
+        try {
+          const res = await anexarContratoAction(id, formData);
+          if (!res.ok || !res.url) { toast.error(res.message, { id: loading }); return; }
+          setContratos((prev) => prev.map((c) => c.id === id ? { ...c, arquivo_url: res.url! } : c));
+          toast.success("Contrato anexado.", { id: loading });
+        } catch { toast.error("Falha ao anexar o contrato.", { id: loading }); }
+      }} />
       <Dialog open={!!vigenciaContrato} onOpenChange={(open) => { if (!open && !salvando) setVigenciaContrato(null); }}>
         <DialogContent>
           <DialogHeader><DialogTitle>Alterar vigência</DialogTitle>

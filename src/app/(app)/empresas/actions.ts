@@ -333,3 +333,22 @@ export async function alterarVigenciaContratoAction(id: string, dataFim: string)
   revalidatePath("/empresas"); revalidatePath("/financeiro"); revalidatePath("/");
   return { ok: true, id, message: "Vigência do contrato atualizada." };
 }
+
+export async function anexarContratoAction(id: string, form: FormData): Promise<ActionResponse & { url?: string }> {
+  const { perfil, isDevPreview } = await getCurrentSessionProfile();
+  if (!isDevPreview && (!perfil || !podeEditarDados(perfil.papel))) return { ok: false, message: "Sem permissão." };
+  const arquivo = form.get("arquivo");
+  if (!(arquivo instanceof File) || arquivo.size > 900 * 1024 || arquivo.size < 5) {
+    return { ok: false, message: "PDF inválido ou maior que 900 KB." };
+  }
+  const bytes = Buffer.from(await arquivo.arrayBuffer());
+  if (bytes.subarray(0, 5).toString() !== "%PDF-") return { ok: false, message: "Selecione um PDF válido." };
+  const url = "data:application/pdf;base64," + bytes.toString("base64");
+  if (isDevPreview) return { ok: true, message: "Anexado na prévia.", url };
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("contratos").update({ arquivo_url: url })
+    .eq("id", id).is("arquivado_em", null).select("id").maybeSingle();
+  if (error || !data) return { ok: false, message: "Não foi possível anexar o contrato." };
+  revalidatePath("/contratos"); revalidatePath("/empresas");
+  return { ok: true, message: "Contrato anexado.", url };
+}
